@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { Product, Category } from '@/lib/types/database';
 
@@ -13,7 +14,7 @@ export function getDiscountPercentage(price: number, mrp?: number | null): numbe
   return Math.round(((mrp - price) / mrp) * 100);
 }
 
-export async function getCategories(): Promise<Category[]> {
+export const getCategories = cache(async (): Promise<Category[]> => {
   if (!hasPublicSupabaseEnv()) return [];
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -27,7 +28,7 @@ export async function getCategories(): Promise<Category[]> {
   }
 
   return data || [];
-}
+});
 
 export type ProductSortBy = 'newest' | 'price_asc' | 'price_desc' | 'discount_desc';
 
@@ -101,7 +102,7 @@ export async function getProducts(filters?: {
   return results;
 }
 
-export async function getProductById(id: string): Promise<Product | null> {
+export const getProductById = cache(async (id: string): Promise<Product | null> => {
   if (!hasPublicSupabaseEnv()) return null;
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -116,7 +117,7 @@ export async function getProductById(id: string): Promise<Product | null> {
   }
 
   return data;
-}
+});
 
 export async function getFeaturedProducts(): Promise<Product[]> {
   if (!hasPublicSupabaseEnv()) return [];

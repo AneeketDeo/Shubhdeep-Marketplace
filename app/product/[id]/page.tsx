@@ -67,6 +67,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
                     src={image}
                     alt={`${product.title} ${idx + 2}`}
                     fill
+                    loading="lazy"
                     className="object-cover"
                   />
                 </div>

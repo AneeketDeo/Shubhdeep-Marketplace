@@ -65,19 +65,23 @@ export function Footer() {
             <ul className="space-y-2.5 text-sm text-slate-300">
               <li className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-amber-400 flex-shrink-0" />
-                <span>support@shubhdeepmarketplace.com</span>
+                <a href="mailto:shubhdeepenterprise@gmail.com" className="hover:text-white transition">
+                  shubhdeepenterprise@gmail.com
+                </a>
               </li>
               <li className="flex items-center gap-2">
                 <Phone className="h-4 w-4 text-amber-400 flex-shrink-0" />
-                <span>+91 98765 43210</span>
+                <a href="tel:8830864523" className="hover:text-white transition">
+                  8830864523
+                </a>
               </li>
               <li className="flex items-start gap-2">
                 <MapPin className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
-                <span>42 Stationery Plaza, Commercial Street, Bengaluru - 560001</span>
+                <span>Shop No 1, Nirmitee Icon, Near Raykar nagar bus stop</span>
               </li>
               <li className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-amber-400 flex-shrink-0" />
-                <span>Mon–Sat: 9:30 AM – 7:30 PM IST</span>
+                <span>Monday to Sunday: 10:00 AM – 10:00 PM</span>
               </li>
             </ul>
           </div>

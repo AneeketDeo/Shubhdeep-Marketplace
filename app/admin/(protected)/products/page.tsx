@@ -3,7 +3,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Plus } from 'lucide-react';
 import { ProductActions } from '@/components/ProductActions';
-import { BulkUploadProducts } from '@/components/BulkUploadProducts';
+import { LazyBulkUpload } from '@/components/LazyBulkUpload';
 
 export default async function AdminProductsPage() {
   const products = await getProducts({ includeOutOfStock: true });
@@ -13,7 +13,7 @@ export default async function AdminProductsPage() {
       <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
         <h1 className="text-3xl font-bold">Products</h1>
         <div className="flex gap-3">
-          <BulkUploadProducts />
+          <LazyBulkUpload />
           <Link
             href="/admin/products/new"
             className="bg-indigo-900 text-white px-4 py-2 rounded-xl font-semibold hover:bg-indigo-800 flex items-center gap-2 transition"

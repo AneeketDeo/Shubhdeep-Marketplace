@@ -39,7 +39,12 @@ export default function ContactPage() {
               </div>
               <div>
                 <p className="font-semibold text-gray-900">Email Support</p>
-                <p className="text-gray-700">support@shubhdeepmarketplace.com</p>
+                <a
+                  href="mailto:shubhdeepenterprise@gmail.com"
+                  className="text-gray-700 hover:text-indigo-700 hover:underline"
+                >
+                  shubhdeepenterprise@gmail.com
+                </a>
                 <p className="text-gray-500 text-xs">We reply within 24 business hours</p>
               </div>
             </div>
@@ -50,7 +55,12 @@ export default function ContactPage() {
               </div>
               <div>
                 <p className="font-semibold text-gray-900">Phone &amp; WhatsApp</p>
-                <p className="text-gray-700">+91 98765 43210</p>
+                <a
+                  href="tel:8830864523"
+                  className="text-gray-700 hover:text-indigo-700 hover:underline"
+                >
+                  8830864523
+                </a>
                 <p className="text-gray-500 text-xs">For order tracking and bulk inquiries</p>
               </div>
             </div>
@@ -62,9 +72,7 @@ export default function ContactPage() {
               <div>
                 <p className="font-semibold text-gray-900">Store Address</p>
                 <p className="text-gray-700">
-                  42 Stationery Plaza, Commercial Street
-                  <br />
-                  Bengaluru, Karnataka - 560001
+                  Shop No 1, Nirmitee Icon, Near Raykar nagar bus stop
                 </p>
               </div>
             </div>
@@ -75,8 +83,8 @@ export default function ContactPage() {
               </div>
               <div>
                 <p className="font-semibold text-gray-900">Business Hours</p>
-                <p className="text-gray-700">Monday – Saturday: 9:30 AM – 7:30 PM IST</p>
-                <p className="text-gray-500 text-xs">Closed on Sundays and national holidays</p>
+                <p className="text-gray-700">Monday to Sunday: 10:00 AM – 10:00 PM</p>
+                <p className="text-gray-500 text-xs">Open all 7 days a week</p>
               </div>
             </div>
           </div>

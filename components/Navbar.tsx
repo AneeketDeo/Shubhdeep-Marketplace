@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useAppAuth } from '@/components/Providers';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 export function Navbar() {
   const itemCount = useCartStore((state) => state.getItemCount());
@@ -44,11 +45,11 @@ export function Navbar() {
   };
 
   return (
-    <header className="bg-white text-gray-900 border-b border-gray-200 sticky top-0 z-50 shadow-sm">
+    <header className="bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 border-b border-gray-200 dark:border-slate-800 sticky top-0 z-50 shadow-sm transition-colors">
       <div className="container mx-auto px-4">
         <div className="flex flex-wrap items-center justify-between gap-3 py-3 md:py-0 md:h-18">
           <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="relative h-10 w-10 rounded-lg overflow-hidden border border-indigo-100 bg-white flex-shrink-0">
+            <div className="relative h-10 w-10 rounded-lg overflow-hidden border border-indigo-100 dark:border-slate-700 bg-white flex-shrink-0">
               <Image
                 src="/logo.jpg"
                 alt="Shubhdeep Marketplace logo"
@@ -58,10 +59,10 @@ export function Navbar() {
               />
             </div>
             <div className="leading-tight">
-              <span className="text-lg md:text-xl font-bold tracking-tight text-indigo-900 group-hover:text-indigo-700 transition">
+              <span className="text-lg md:text-xl font-bold tracking-tight text-indigo-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-amber-300 transition">
                 Shubhdeep
               </span>
-              <span className="block text-[11px] font-medium uppercase tracking-wider text-amber-600">
+              <span className="block text-[11px] font-medium uppercase tracking-wider text-amber-600 dark:text-amber-400">
                 Stationery Marketplace
               </span>
             </div>
@@ -83,16 +84,16 @@ export function Navbar() {
             </div>
           </form>
 
-          <nav className="order-2 md:order-3 flex items-center gap-3 md:gap-4 text-sm font-medium">
+          <nav className="order-2 md:order-3 flex items-center gap-2.5 md:gap-3.5 text-sm font-medium">
             <Link
               href="/category/all"
-              className="hidden sm:inline-block text-gray-700 hover:text-indigo-700 transition"
+              className="hidden sm:inline-block text-gray-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-amber-300 transition"
             >
               Shop
             </Link>
             <Link
               href="/contact"
-              className="hidden lg:inline-flex items-center gap-1 text-gray-700 hover:text-indigo-700 transition"
+              className="hidden lg:inline-flex items-center gap-1 text-gray-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-amber-300 transition"
             >
               <Phone className="h-4 w-4" />
               <span>Contact</span>
@@ -102,7 +103,7 @@ export function Navbar() {
               <>
                 <Link
                   href="/orders"
-                  className="inline-flex items-center gap-1.5 text-gray-700 hover:text-indigo-700 transition"
+                  className="inline-flex items-center gap-1.5 text-gray-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-amber-300 transition"
                 >
                   <Package className="h-4 w-4" />
                   <span>Orders</span>
@@ -110,7 +111,7 @@ export function Navbar() {
                 {isAdmin && (
                   <Link
                     href="/admin/products"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 hover:bg-indigo-100 transition"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900 transition"
                   >
                     <ShieldCheck className="h-4 w-4" />
                     <span>Admin</span>
@@ -119,7 +120,7 @@ export function Navbar() {
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="inline-flex items-center gap-1 text-gray-700 hover:text-red-600 transition"
+                  className="inline-flex items-center gap-1 text-gray-700 dark:text-slate-200 hover:text-red-600 dark:hover:text-red-400 transition"
                 >
                   <LogOut className="h-4 w-4" />
                   <span className="hidden sm:inline">Sign Out</span>
@@ -128,7 +129,7 @@ export function Navbar() {
             ) : (
               <Link
                 href="/auth/login"
-                className="px-3 py-1.5 rounded-lg bg-indigo-900 text-white hover:bg-indigo-800 transition"
+                className="px-3 py-1.5 rounded-lg bg-indigo-900 dark:bg-indigo-600 text-white hover:bg-indigo-800 dark:hover:bg-indigo-500 transition"
               >
                 Sign In
               </Link>
@@ -136,7 +137,7 @@ export function Navbar() {
 
             <Link
               href="/cart"
-              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-gray-800 hover:border-indigo-300 hover:text-indigo-700 transition bg-white"
+              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-100 hover:border-indigo-300 dark:hover:border-slate-600 hover:text-indigo-700 transition bg-white dark:bg-slate-800"
             >
               <ShoppingCart className="h-4 w-4" />
               <span className="hidden sm:inline">Cart</span>
@@ -146,6 +147,8 @@ export function Navbar() {
                 </span>
               )}
             </Link>
+
+            <ThemeToggle />
           </nav>
         </div>
       </div>

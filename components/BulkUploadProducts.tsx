@@ -6,7 +6,11 @@ import { useRouter } from 'next/navigation';
 import { utils, writeFile } from 'xlsx';
 import { useAppAuth } from '@/components/Providers';
 
-export function BulkUploadProducts() {
+type BulkUploadProductsProps = {
+  initialOpen?: boolean;
+};
+
+export function BulkUploadProducts({ initialOpen = false }: BulkUploadProductsProps) {
   const router = useRouter();
   const { showToast } = useAppAuth();
   const [file, setFile] = useState<File | null>(null);
@@ -19,7 +23,7 @@ export function BulkUploadProducts() {
     validationErrors?: string[];
     error?: string;
   } | null>(null);
-  const [showModal, setShowModal] = useState(false);
+  const [showModal, setShowModal] = useState(initialOpen);
 
   const handleDownloadTemplate = () => {
     const sampleRows = [

@@ -1,5 +1,6 @@
 'use server';
 
+import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 
@@ -53,7 +54,7 @@ export async function signOut() {
   redirect('/');
 }
 
-export async function getCurrentUser() {
+const getCachedUser = cache(async () => {
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||
     !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
@@ -66,6 +67,10 @@ export async function getCurrentUser() {
     data: { user },
   } = await supabase.auth.getUser();
   return user;
+});
+
+export async function getCurrentUser() {
+  return getCachedUser();
 }
 
 export async function requireAuth() {
