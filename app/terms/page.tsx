@@ -3,67 +3,73 @@ import { LegalDocumentLayout } from '@/components/LegalDocumentLayout';
 export const metadata = {
   title: 'Terms of Service — Shubhdeep Enterprises',
   description:
-    'Terms and conditions governing use of Shubhdeep Marketplace, orders, payments, cancellations, and liability.',
+    'Clear declaration of the terms governing use of Shubhdeep Marketplace, orders, online/COD payments, cancellations, and liability.',
 };
 
 export default function TermsOfServicePage() {
   return (
     <LegalDocumentLayout
       title="Terms of Service"
-      subtitle="The agreement governing your use of Shubhdeep Marketplace operated by Shubhdeep Enterprises."
+      subtitle="Simple, transparent terms for shopping on Shubhdeep Marketplace, operated by Shubhdeep Enterprises."
       lastUpdated="November 30, 2026"
-      currentVersion="1.0"
+      currentVersion="1.1"
       activePath="/terms"
       plainLanguageSummary={[
-        'You must be signed in with accurate account and shipping details to add products to your cart and place orders.',
-        'Product prices, MRP discounts, and stock availability are verified on our servers at checkout.',
-        'Pending orders can be cancelled directly from your Orders page before shipment, automatically restoring stock.',
-        'Do not misuse admin endpoints, attempt automated scraping/abuse, or submit fraudulent payment details.',
+        'Please sign in with accurate contact and delivery details so we can process and deliver your orders smoothly.',
+        'Product prices, MRP discounts, and available stock are confirmed when your order is placed.',
+        'You can cancel any pending order directly from your Orders page before it is shipped, or pay online later for Cash on Delivery orders.',
+        'Please use the website fairly and responsibly—do not attempt unauthorized access or fraudulent orders.',
       ]}
       changelog={[
+        {
+          version: 'v1.1',
+          date: 'Nov 30, 2026',
+          summary:
+            'Updated terms with post-order online payment support and clearer customer-friendly language.',
+        },
         {
           version: 'v1.0',
           date: 'Nov 30, 2026',
           summary:
-            'Initial published Terms of Service covering account rules, order verification, cancellations, acceptable use, and limitation of liability.',
+            'Initial Terms of Service covering account rules, orders, cancellations, and liability.',
         },
       ]}
     >
       <section className="space-y-2">
-        <h2 className="text-lg font-bold text-gray-900">1. Eligibility &amp; User Responsibilities</h2>
+        <h2 className="text-lg font-bold text-gray-900">1. Your Account &amp; Responsibilities</h2>
         <p className="text-gray-700">
-          By accessing or placing orders on Shubhdeep Marketplace, you agree to provide accurate
-          registration, contact, and delivery information and to keep your login credentials
-          confidential. You are responsible for all activity occurring under your signed-in
-          account.
+          To add items to your cart and place orders on Shubhdeep Marketplace, you must sign in
+          with a valid account and provide accurate phone and delivery details. You are
+          responsible for keeping your sign-in credentials confidential.
         </p>
       </section>
 
       <section className="space-y-2">
         <h2 className="text-lg font-bold text-gray-900">2. Acceptable Use</h2>
         <p className="text-gray-700">
-          You agree not to bypass authentication or access controls, tamper with prices or
-          payment signatures, upload malicious files, or disrupt the availability of the
-          storefront for other customers. Unauthorized access attempts to `/admin` routes or
-          admin APIs are strictly prohibited.
+          You agree to use this store only for lawful personal, school, or business stationery
+          purchases. Attempting to tamper with product prices, submit fake payment
+          confirmations, overload the website, or access restricted store administration areas
+          is prohibited.
         </p>
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-lg font-bold text-gray-900">3. Pricing, Orders &amp; Cancellations</h2>
+        <h2 className="text-lg font-bold text-gray-900">3. Pricing, Payments &amp; Cancellations</h2>
         <ul className="list-disc list-inside space-y-1.5 text-gray-700">
           <li>
-            All prices are listed in Indian Rupees (INR). Authoritative selling prices and stock
-            quantities are verified server-side when an order is placed.
+            All prices are shown in Indian Rupees (INR). Final prices and available stock are
+            confirmed automatically at the time of checkout.
           </li>
           <li>
-            Payments may be completed via Razorpay (when enabled) or Cash on Delivery. Online
-            orders require valid Razorpay signature verification before confirmation.
+            You may pay online using Razorpay (when enabled) or choose Cash on Delivery. If you
+            place a Cash on Delivery order, you may also complete payment online later from your
+            Orders page before delivery.
           </li>
           <li>
-            Customers may cancel orders while in <strong>Pending</strong> status from the
-            Orders page. Once an order is <strong>Shipped</strong> or <strong>Delivered</strong>,
-            self-service cancellation is no longer available—please contact store support.
+            Orders in <strong>Pending</strong> status can be cancelled anytime from your Orders
+            page. Once an order has been <strong>Shipped</strong> or{' '}
+            <strong>Delivered</strong>, please contact our store support team for assistance.
           </li>
         </ul>
       </section>
@@ -71,20 +77,19 @@ export default function TermsOfServicePage() {
       <section className="space-y-2">
         <h2 className="text-lg font-bold text-gray-900">4. Limitation of Liability</h2>
         <p className="text-gray-700">
-          To the maximum extent permitted by applicable law, Shubhdeep Enterprises provides
-          this storefront on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis and shall
-          not be liable for indirect, incidental, or consequential damages arising from
-          temporary service interruptions, third-party payment gateway outages, or carrier
-          delivery delays. Our aggregate liability for any order shall not exceed the amount
-          actually paid by you for that specific order.
+          To the extent permitted by law, Shubhdeep Enterprises provides this online store on an
+          &ldquo;as available&rdquo; basis and is not liable for indirect losses caused by
+          internet outages, payment network downtime, or courier delays beyond our control. Our
+          total liability for any order is limited to the amount you actually paid for that
+          order.
         </p>
       </section>
 
       <section className="space-y-2">
         <h2 className="text-lg font-bold text-gray-900">5. Governing Law</h2>
         <p className="text-gray-700">
-          These Terms of Service are governed by the laws of India, with exclusive jurisdiction
-          in the competent courts of Pune, Maharashtra.
+          These Terms of Service are governed by the laws of India, with disputes subject to the
+          competent courts in Pune, Maharashtra.
         </p>
       </section>
     </LegalDocumentLayout>

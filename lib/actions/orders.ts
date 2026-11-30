@@ -446,3 +446,96 @@ export async function cancelOrder(
 
   return { success: true };
 }
+
+export async function markOrderPaid(
+  orderId: string,
+  payment: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }
+): Promise<{ success: boolean; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { success: false, error: 'Please sign in to complete online payment' };
+  }
+
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  if (!keySecret) {
+    return { success: false, error: 'Razorpay is not configured on the server' };
+  }
+
+  const adminSupabase = createAdminClient();
+  const { data: settingRow } = await adminSupabase
+    .from('settings')
+    .select('value')
+    .eq('key', 'razorpay_enabled')
+    .maybeSingle();
+
+  let razorpayEnabled = true;
+  if (settingRow?.value !== undefined) {
+    if (typeof settingRow.value === 'string') {
+      try {
+        razorpayEnabled = !!JSON.parse(settingRow.value).enabled;
+      } catch {
+        razorpayEnabled = String(settingRow.value) === 'true';
+      }
+    } else if (typeof settingRow.value === 'object' && settingRow.value !== null) {
+      razorpayEnabled = !!(settingRow.value as { enabled?: boolean }).enabled;
+    }
+  }
+
+  if (!razorpayEnabled) {
+    return { success: false, error: 'Online payment is currently disabled' };
+  }
+
+  const { data: order, error: fetchError } = await adminSupabase
+    .from('orders')
+    .select('id, user_id, status, payment_status')
+    .eq('id', orderId)
+    .single();
+
+  if (fetchError || !order) {
+    return { success: false, error: 'Order not found' };
+  }
+
+  const isAdmin = await isAdminEmail(user.email);
+  if (order.user_id !== user.id && !isAdmin) {
+    return { success: false, error: 'Unauthorized to pay for this order' };
+  }
+
+  if (order.status === 'cancelled') {
+    return { success: false, error: 'Cannot pay for a cancelled order' };
+  }
+
+  if (order.payment_status === 'paid') {
+    return { success: true };
+  }
+
+  const isValid = verifyRazorpaySignature(
+    payment.razorpayOrderId,
+    payment.razorpayPaymentId,
+    payment.razorpaySignature,
+    keySecret
+  );
+
+  if (!isValid) {
+    return { success: false, error: 'Invalid Razorpay payment signature' };
+  }
+
+  const { error: updateError } = await adminSupabase
+    .from('orders')
+    .update({ payment_status: 'paid' })
+    .eq('id', orderId);
+
+  if (updateError) {
+    return { success: false, error: updateError.message };
+  }
+
+  revalidatePath('/orders');
+  revalidatePath(`/orders/${orderId}`);
+  revalidatePath('/success');
+  revalidatePath('/admin/orders');
+
+  return { success: true };
+}

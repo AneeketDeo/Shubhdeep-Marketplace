@@ -8,7 +8,9 @@ import Link from 'next/link';
 import { useCartStore } from '@/lib/store/cart';
 import { useRouter } from 'next/navigation';
 import { createOrder } from '@/lib/actions/orders';
+import { runRazorpayCheckoutFlow } from '@/lib/utils/razorpayClient';
 import { useAppAuth } from '@/components/Providers';
+import { ProcessingModal } from '@/components/ProcessingModal';
 import Script from 'next/script';
 import { Lock } from 'lucide-react';
 
@@ -23,12 +25,6 @@ const addressSchema = z.object({
 
 type AddressFormData = z.infer<typeof addressSchema>;
 
-type RazorpayResponse = {
-  razorpay_payment_id: string;
-  razorpay_order_id: string;
-  razorpay_signature: string;
-};
-
 export default function CheckoutPage() {
   const { items, getTotal, getMrpTotal, clearCart } = useCartStore();
   const { user, authLoading, showToast } = useAppAuth();
@@ -37,6 +33,11 @@ export default function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
   const [loading, setLoading] = useState(false);
   const [razorpayEnabled, setRazorpayEnabled] = useState(true);
+  const [processingPopup, setProcessingPopup] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+  }>({ open: false, title: '', message: '' });
 
   const {
     register,
@@ -93,58 +94,6 @@ export default function CheckoutPage() {
     return () => subscription.unsubscribe();
   }, [reset, watch]);
 
-  const handleRazorpayPayment = async (
-    orderId: string,
-    address: AddressFormData,
-    keyId?: string,
-    serverAmount?: number
-  ): Promise<RazorpayResponse> => {
-    return new Promise((resolve, reject) => {
-      const RazorpayCtor = (window as any).Razorpay;
-      if (!RazorpayCtor) {
-        reject(new Error('Razorpay payment SDK is still loading. Please try again.'));
-        return;
-      }
-
-      const resolvedKey = (keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '').trim();
-      if (!resolvedKey) {
-        reject(new Error('Razorpay Key ID is not configured.'));
-        return;
-      }
-
-      const options = {
-        key: resolvedKey,
-        amount: serverAmount ?? Math.round(getTotal() * 100),
-        currency: 'INR',
-        name: 'Shubhdeep Marketplace',
-        description: 'Order Payment',
-        order_id: orderId,
-        handler: function (response: RazorpayResponse) {
-          resolve(response);
-        },
-        modal: {
-          ondismiss: function () {
-            reject(new Error('Payment was cancelled'));
-          },
-        },
-        prefill: {
-          name: address.full_name,
-          email: user?.email || '',
-          contact: address.phone,
-        },
-        theme: {
-          color: '#1e3a8a',
-        },
-      };
-
-      const razorpay = new RazorpayCtor(options);
-      razorpay.on('payment.failed', function (response: any) {
-        reject(new Error(response?.error?.description || 'Payment failed'));
-      });
-      razorpay.open();
-    });
-  };
-
   const onSubmit = async (data: AddressFormData) => {
     try {
       localStorage.setItem('shippingAddress', JSON.stringify(data));
@@ -171,42 +120,40 @@ export default function CheckoutPage() {
       let razorpaySignature: string | undefined;
 
       if (paymentMethod === 'razorpay') {
-        const response = await fetch('/api/razorpay/create-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount: getTotal() }),
+        const paymentResult = await runRazorpayCheckoutFlow({
+          amount: getTotal(),
+          customerName: data.full_name,
+          customerEmail: user?.email || '',
+          customerPhone: data.phone,
+          description: 'Order Payment',
+          onStageChange: (stage) => {
+            if (stage === 'creating_order') {
+              setProcessingPopup({
+                open: true,
+                title: 'Preparing Online Payment',
+                message: 'Creating your secure Razorpay payment session...',
+              });
+            } else if (stage === 'awaiting_payment') {
+              setProcessingPopup({ open: false, title: '', message: '' });
+            } else if (stage === 'verifying_payment') {
+              setProcessingPopup({
+                open: true,
+                title: 'Verifying & Placing Order',
+                message: 'Payment received! Confirming your order and updating inventory...',
+              });
+            }
+          },
         });
-
-        const razorpayData = await response.json();
-        if (!response.ok || !razorpayData.orderId) {
-          throw new Error(razorpayData.error || 'Failed to create Razorpay order');
-        }
-
-        const paymentResult = await handleRazorpayPayment(
-          razorpayData.order_id || razorpayData.orderId,
-          data,
-          razorpayData.keyId,
-          razorpayData.amount
-        );
-
-        const verifyResponse = await fetch('/api/razorpay/verify-payment', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            razorpay_order_id: paymentResult.razorpay_order_id,
-            razorpay_payment_id: paymentResult.razorpay_payment_id,
-            razorpay_signature: paymentResult.razorpay_signature,
-          }),
-        });
-
-        const verifyData = await verifyResponse.json();
-        if (!verifyResponse.ok || !verifyData.verified) {
-          throw new Error(verifyData.error || 'Payment signature verification failed');
-        }
 
         razorpayOrderId = paymentResult.razorpay_order_id;
         razorpayPaymentId = paymentResult.razorpay_payment_id;
         razorpaySignature = paymentResult.razorpay_signature;
+      } else {
+        setProcessingPopup({
+          open: true,
+          title: 'Placing Your Order',
+          message: 'Confirming your Cash on Delivery order and reserving stock...',
+        });
       }
 
       const orderItems = items.map((item) => ({
@@ -232,6 +179,7 @@ export default function CheckoutPage() {
       showToast('Order placed successfully!', { type: 'success' });
       router.push(`/success?orderId=${result.orderId}`);
     } catch (error: any) {
+      setProcessingPopup({ open: false, title: '', message: '' });
       showToast(error.message || 'Failed to place order', { type: 'error' });
     } finally {
       setLoading(false);
@@ -287,6 +235,11 @@ export default function CheckoutPage() {
   return (
     <>
       <Script src="https://checkout.razorpay.com/v1/checkout.js" />
+      <ProcessingModal
+        open={processingPopup.open}
+        title={processingPopup.title}
+        message={processingPopup.message}
+      />
       <div className="container mx-auto px-4 py-8">
         <h1 className="text-3xl font-bold mb-8">Checkout</h1>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -399,7 +352,7 @@ export default function CheckoutPage() {
                 disabled={loading}
                 className="w-full bg-indigo-900 text-white py-3.5 rounded-xl font-semibold hover:bg-indigo-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition"
               >
-                {loading ? 'Processing...' : `Place Order (₹${total.toFixed(2)})`}
+                Place Order (₹{total.toFixed(2)})
               </button>
             </form>
           </div>

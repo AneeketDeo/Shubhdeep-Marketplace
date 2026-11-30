@@ -278,13 +278,21 @@ const CASE_METADATA = {
     steps: 'Scan all "use client" files for service-role/Razorpay/Resend secrets',
     expected: 'Zero server-only secret references in client components',
   },
-  'publishes Privacy, Terms, and Cookie pages with summary, timestamp, changelog, and legal contact': {
+  'publishes user-readable Privacy, Terms, Cookie, and Security pages without internal technical details': {
     side: 'User',
-    module: 'Privacy & Legal Pages',
+    module: 'Privacy & Security Declarations',
     type: 'Unit',
-    preconditions: '/privacy, /terms, /cookies pages exist',
-    steps: 'Verify plain-language summary, lastUpdated, changelog, and legal contact',
-    expected: 'All 3 legal pages include summary, version history, timestamp, and contact',
+    preconditions: '/privacy, /terms, /cookies, /security pages exist',
+    steps: 'Verify plain-language summary, timestamps, changelog, and absence of internal keys/vars',
+    expected: 'User-friendly policy declarations with zero internal variable or crypto jargon',
+  },
+  'allows owner to pay online after placing a COD order and rejects invalid signature': {
+    side: 'User',
+    module: 'Post-Order Online Payment',
+    type: 'Integration',
+    preconditions: 'Existing COD order owned by signed-in user',
+    steps: 'Call markOrderPaid with invalid then valid Razorpay HMAC signature',
+    expected: 'Rejects invalid signature; updates payment_status to paid on valid signature',
   },
 };
 

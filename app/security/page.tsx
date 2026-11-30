@@ -9,13 +9,12 @@ import {
   FileSearch,
   CheckCircle2,
   Mail,
-  ExternalLink,
 } from 'lucide-react';
 
 export const metadata = {
-  title: 'Trust & Security — Shubhdeep Enterprises',
+  title: 'Trust & Security Policy — Shubhdeep Enterprises',
   description:
-    'Security architecture, encryption, data residency, access controls, vulnerability disclosure, incident history, and audit transparency for Shubhdeep Marketplace.',
+    'How Shubhdeep Enterprises protects your account, personal information, and online payments on Shubhdeep Marketplace.',
 };
 
 export default function SecurityPage() {
@@ -24,18 +23,18 @@ export default function SecurityPage() {
       <div className="text-center space-y-3">
         <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-indigo-50 text-indigo-900 text-xs font-semibold uppercase tracking-wider">
           <ShieldCheck className="h-4 w-4" />
-          Trust &amp; Security Center
+          Trust &amp; Security Policy
         </div>
         <h1 className="text-3xl md:text-4xl font-bold">
-          Security &amp; Data Protection at Shubhdeep Enterprises
+          How We Protect Your Data at Shubhdeep Enterprises
         </h1>
         <p className="text-slate-600 dark:text-slate-300 max-w-2xl mx-auto text-sm md:text-base">
-          Transparent overview of how customer accounts, orders, payments, and store
-          infrastructure are protected across Shubhdeep Marketplace.
+          A clear declaration of the safeguards we use to keep your shopping account,
+          delivery details, and payments safe.
         </p>
       </div>
 
-      {/* 1. Certifications and Compliance */}
+      {/* 1. Standards & Compliance */}
       <section className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 md:p-8 shadow-sm space-y-5">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-800">
@@ -43,10 +42,10 @@ export default function SecurityPage() {
           </div>
           <div>
             <h2 className="text-xl font-bold text-gray-900">
-              1. Certifications &amp; Compliance
+              1. Security Standards &amp; Compliance
             </h2>
             <p className="text-xs text-gray-600">
-              Verified compliance inherited from our payment &amp; cloud partners plus store privacy controls
+              Partner-backed payment security and privacy practices built into our store
             </p>
           </div>
         </div>
@@ -55,46 +54,48 @@ export default function SecurityPage() {
           <div className="border border-gray-200 rounded-xl p-4 bg-slate-50 space-y-2">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-bold">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              PCI-DSS Level 1 (via Razorpay)
+              Certified Payment Security
             </div>
             <p className="text-xs text-gray-700 leading-relaxed">
-              Covers card and UPI payment processing. Shubhdeep Enterprises never stores card
-              numbers, CVVs, or UPI PINs on our application servers or database.
+              Online card and UPI payments are processed through Razorpay, a PCI-DSS Level 1
+              certified payment gateway. Our store never sees or stores your card number, CVV,
+              or UPI PIN.
             </p>
           </div>
 
           <div className="border border-gray-200 rounded-xl p-4 bg-slate-50 space-y-2">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-900 text-xs font-bold">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              SOC 2 Type II / ISO 27001 Infra
+              Trusted Cloud Infrastructure
             </div>
             <p className="text-xs text-gray-700 leading-relaxed">
-              Covers underlying cloud hosting (Vercel) and managed database/auth infrastructure
-              (Supabase), including physical data center and platform controls.
+              Our website and order database run on reputable cloud providers that maintain
+              industry-standard security controls, physical data center protection, and high
+              availability.
             </p>
           </div>
 
           <div className="border border-gray-200 rounded-xl p-4 bg-slate-50 space-y-2">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-xs font-bold">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              DPDP Act &amp; Privacy Alignment
+              Customer Privacy First
             </div>
             <p className="text-xs text-gray-700 leading-relaxed">
-              Covers minimal customer data collection (name, delivery address, phone, order
-              history) and mandatory authentication for cart &amp; order management.
+              We collect only the details needed to fulfill your stationery orders—your name,
+              email, phone number, and delivery address—and never sell your information.
             </p>
           </div>
         </div>
 
         <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-xl p-3">
-          <strong>Transparency Note:</strong> Shubhdeep Enterprises does not independently hold
-          entity-level SOC 2, ISO 27001, or HIPAA certifications (HIPAA is not applicable as no
-          medical/health records are processed). Compliance badges above reflect controls provided
-          by Razorpay, Supabase, and Vercel alongside our application safeguards.
+          <strong>Declaration:</strong> Shubhdeep Enterprises is a retail stationery store and
+          does not hold independent corporate audits such as SOC 2, ISO 27001, or HIPAA. Payment
+          card compliance and platform-level certifications are maintained by our payment and
+          hosting partners.
         </p>
       </section>
 
-      {/* 2 & 3. Data Encryption & Data Residency */}
+      {/* 2 & 3. Data Protection & Storage Location */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <section className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm space-y-4">
           <div className="flex items-center gap-3">
@@ -105,16 +106,15 @@ export default function SecurityPage() {
           </div>
           <ul className="space-y-3 text-sm text-gray-700">
             <li>
-              <strong className="text-gray-900">In Transit:</strong> All traffic between your
-              browser, Vercel edge servers, Supabase, and Razorpay APIs is encrypted over HTTPS
-              using TLS 1.2+, reinforced with HSTS (`Strict-Transport-Security`),
-              `X-Content-Type-Options: nosniff`, and `X-Frame-Options: SAMEORIGIN`.
+              <strong className="text-gray-900">While Travelling:</strong> Every page, sign-in,
+              and checkout request is protected by secure HTTPS encryption so no one on your
+              network can read your details.
             </li>
             <li>
-              <strong className="text-gray-900">At Rest:</strong> Customer profiles, delivery
-              addresses, and order records in Supabase PostgreSQL are encrypted at rest (AES-256
-              managed storage encryption). Passwords are salted and hashed via Supabase Auth
-              (`bcrypt`), and payment signatures are verified server-side with `HMAC-SHA256`.
+              <strong className="text-gray-900">While Stored:</strong> Your account password is
+              scrambled before saving, your saved addresses and orders are stored in encrypted
+              databases, and every online payment is verified directly with our payment gateway
+              before your order is confirmed.
             </li>
           </ul>
         </section>
@@ -124,22 +124,22 @@ export default function SecurityPage() {
             <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-800">
               <Globe className="h-5 w-5" />
             </div>
-            <h2 className="text-xl font-bold text-gray-900">3. Data Residency</h2>
+            <h2 className="text-xl font-bold text-gray-900">3. Where Your Data Is Stored</h2>
           </div>
           <ul className="space-y-3 text-sm text-gray-700">
             <li>
               <strong className="text-gray-900">Primary Region:</strong> Customer accounts,
-              addresses, and order records are stored and processed in{' '}
-              <strong>South Asia (Mumbai)</strong> via managed PostgreSQL infrastructure.
+              delivery addresses, and order records are stored securely in{' '}
+              <strong>South Asia (Mumbai, India)</strong>.
             </li>
             <li>
-              <strong className="text-gray-900">Payment Processing:</strong> Handled in India
-              via Razorpay for INR transactions (UPI, cards, netbanking).
+              <strong className="text-gray-900">Payments:</strong> All INR payments are
+              processed in India through Razorpay.
             </li>
             <li>
-              <strong className="text-gray-900">Invoices:</strong> Generated 100% client-side in
-              your browser when you click Download Invoice—PDF files are never retained on our
-              servers.
+              <strong className="text-gray-900">Invoices:</strong> When you download an invoice
+              PDF, it is created directly inside your browser on your device—no extra copy is
+              saved on our servers.
             </li>
           </ul>
         </section>
@@ -151,30 +151,28 @@ export default function SecurityPage() {
           <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-800">
             <UserCheck className="h-6 w-6" />
           </div>
-          <h2 className="text-xl font-bold text-gray-900">4. Access Controls</h2>
+          <h2 className="text-xl font-bold text-gray-900">4. Who Can Access Your Data</h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-gray-700">
           <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-            <p className="font-semibold text-gray-900 mb-1">Who Can Access Customer Data</p>
+            <p className="font-semibold text-gray-900 mb-1">Your Own Account Access</p>
             <p>
-              Only the authenticated customer (for their own orders/addresses) and the
-              designated store administrator (`ADMIN_EMAIL`) for order fulfillment, shipping
-              status updates, and support.
+              Only you can view your own cart, order history, invoices, and delivery addresses
+              after signing in. Other customers can never see your orders or contact details.
             </p>
           </div>
           <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-            <p className="font-semibold text-gray-900 mb-1">Technical Controls Enforced</p>
+            <p className="font-semibold text-gray-900 mb-1">Authorized Store Staff</p>
             <p>
-              Supabase Row Level Security (RLS), server-side `assertAdmin()` &amp;
-              `requireAdmin()` checks on every admin route/API, strict server-only secret keys
-              (`SUPABASE_SERVICE_ROLE_KEY`, `RAZORPAY_KEY_SECRET`), and server-computed order
-              totals from authoritative product prices.
+              Only the authorized store administrator can view customer shipping details and
+              order items, strictly for packing, dispatching, updating delivery status, and
+              customer support.
             </p>
           </div>
         </div>
       </section>
 
-      {/* 5. Vulnerability Disclosure */}
+      {/* 5. Reporting Security Issues */}
       <section
         id="vulnerability-disclosure"
         className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 md:p-8 shadow-sm space-y-4"
@@ -183,35 +181,26 @@ export default function SecurityPage() {
           <div className="p-2.5 rounded-xl bg-amber-50 text-amber-800">
             <Bug className="h-6 w-6" />
           </div>
-          <h2 className="text-xl font-bold text-gray-900">5. Vulnerability Disclosure</h2>
+          <h2 className="text-xl font-bold text-gray-900">5. Reporting a Security Issue</h2>
         </div>
         <p className="text-sm text-gray-700 leading-relaxed">
-          If you discover a potential security issue or vulnerability in Shubhdeep Marketplace,
-          please report it responsibly before public disclosure. We currently operate a
-          responsible disclosure policy (without a paid bug bounty program) and commit to
-          acknowledging valid reports within <strong>48 hours</strong> and triaging within{' '}
+          If you notice any security concern or bug on Shubhdeep Marketplace, please let us know
+          privately before sharing it publicly. We promise to acknowledge reports within{' '}
+          <strong>48 hours</strong> and work on resolving verified issues within{' '}
           <strong>7 business days</strong>.
         </p>
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <a
-            href="mailto:shubhdeepenterprise@gmail.com?subject=Security%20Vulnerability%20Report"
+            href="mailto:shubhdeepenterprise@gmail.com?subject=Security%20Issue%20Report"
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-900 text-white text-sm font-semibold hover:bg-indigo-800 transition"
           >
             <Mail className="h-4 w-4" />
-            Report via Email (shubhdeepenterprise@gmail.com)
+            Report an Issue (shubhdeepenterprise@gmail.com)
           </a>
-          <Link
-            href="/.well-known/security.txt"
-            target="_blank"
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-300 text-gray-800 text-sm font-semibold hover:bg-gray-50 transition"
-          >
-            View security.txt
-            <ExternalLink className="h-3.5 w-3.5" />
-          </Link>
         </div>
       </section>
 
-      {/* 6 & 7. Incident History & Penetration Testing */}
+      {/* 6 & 7. Incident History & Reviews */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <section className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm space-y-4">
           <div className="flex items-center gap-3">
@@ -221,12 +210,12 @@ export default function SecurityPage() {
             <h2 className="text-xl font-bold text-gray-900">6. Incident History</h2>
           </div>
           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-900">
-            <strong>Status:</strong> No disclosed customer data breaches or security incidents
-            to date.
+            <strong>Current Status:</strong> No security incidents or customer data breaches
+            have occurred.
           </div>
           <p className="text-xs text-gray-600 leading-relaxed">
-            Any confirmed security incident affecting customer data will be logged here with
-            incident date, affected scope, root cause summary, and remediation steps.
+            If an incident ever affects customer information, we will publish the date, what
+            happened, and how it was resolved right here.
           </p>
         </section>
 
@@ -235,16 +224,16 @@ export default function SecurityPage() {
             <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-800">
               <FileSearch className="h-5 w-5" />
             </div>
-            <h2 className="text-xl font-bold text-gray-900">7. Penetration Testing &amp; Audits</h2>
+            <h2 className="text-xl font-bold text-gray-900">7. Security Reviews</h2>
           </div>
           <p className="text-sm text-gray-700 leading-relaxed">
-            Automated authorization, input validation, payment signature, and dependency audits
-            are executed continuously (`npm audit` &amp; automated security unit/integration tests).
-            No independent third-party penetration test (VAPT) has been formally completed yet.
+            We run regular automated safety checks across our checkout, sign-in, and order pages
+            before every update. While we have not hired an external firm for a formal
+            penetration test yet, you may reach out anytime with security questions.
           </p>
           <div className="flex flex-wrap gap-3 pt-1">
             <a
-              href="mailto:shubhdeepenterprise@gmail.com?subject=Security%20Audit%20Report%20Request"
+              href="mailto:shubhdeepenterprise@gmail.com?subject=Security%20Information%20Request"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-50 text-indigo-900 border border-indigo-200 text-xs font-semibold hover:bg-indigo-100 transition"
             >
               <Mail className="h-3.5 w-3.5" />

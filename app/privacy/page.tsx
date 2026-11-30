@@ -3,102 +3,108 @@ import { LegalDocumentLayout } from '@/components/LegalDocumentLayout';
 export const metadata = {
   title: 'Privacy Policy — Shubhdeep Enterprises',
   description:
-    'How Shubhdeep Enterprises collects, uses, retains, and protects your personal data, and how to request deletion.',
+    'Clear declaration of what personal information Shubhdeep Enterprises collects, how it is used, how long it is kept, and how to request deletion.',
 };
 
 export default function PrivacyPolicyPage() {
   return (
     <LegalDocumentLayout
       title="Privacy Policy"
-      subtitle="How Shubhdeep Enterprises collects, uses, stores, and protects your personal information on Shubhdeep Marketplace."
+      subtitle="Our commitment to protecting your personal information at Shubhdeep Marketplace, operated by Shubhdeep Enterprises."
       lastUpdated="November 30, 2026"
-      currentVersion="1.0"
+      currentVersion="1.1"
       activePath="/privacy"
       plainLanguageSummary={[
-        'We only collect what is needed to run your account and deliver your stationery orders (email, shipping address, phone number, and order items).',
-        'We never sell your personal data, run ad trackers, or store card numbers or UPI PINs.',
-        'Your data is stored in South Asia (Mumbai) via encrypted managed databases and encrypted in transit over HTTPS.',
-        'You can request a copy, correction, or deletion of your account and personal data anytime by emailing shubhdeepenterprise@gmail.com.',
+        'We only ask for the information needed to run your account and deliver your stationery orders (your email, name, phone number, and delivery address).',
+        'We never sell your personal details, show third-party ads, or store your card numbers or UPI PIN.',
+        'Your account and order details are stored securely in India (Mumbai) and protected over encrypted connections.',
+        'You can ask to view, update, or delete your account and personal details anytime by emailing shubhdeepenterprise@gmail.com.',
       ]}
       changelog={[
+        {
+          version: 'v1.1',
+          date: 'Nov 30, 2026',
+          summary:
+            'Simplified wording into clear, customer-friendly declarations without technical jargon.',
+        },
         {
           version: 'v1.0',
           date: 'Nov 30, 2026',
           summary:
-            'Initial published Privacy Policy covering data collection, retention periods, Mumbai data residency, and data deletion request process.',
+            'Initial Privacy Policy covering data collection, retention, and deletion requests.',
         },
       ]}
     >
       <section className="space-y-2">
-        <h2 className="text-lg font-bold text-gray-900">1. What Data We Collect</h2>
+        <h2 className="text-lg font-bold text-gray-900">1. Information We Collect</h2>
         <ul className="list-disc list-inside space-y-1.5 text-gray-700">
           <li>
-            <strong>Account Information:</strong> Your email address and a securely hashed
-            password managed by Supabase Auth when you sign up or sign in.
+            <strong>Account Details:</strong> Your email address and password (stored securely in
+            scrambled form) when you create an account or sign in.
           </li>
           <li>
-            <strong>Order &amp; Delivery Details:</strong> Full name, phone number, delivery
-            address, city, state, pincode, purchased items, and order status.
+            <strong>Delivery &amp; Order Details:</strong> Your full name, phone number,
+            shipping address, ordered products, and order status.
           </li>
           <li>
-            <strong>Payment Metadata:</strong> Payment method (`Razorpay` or `Cash on Delivery`)
-            and payment verification status. Card details and UPI credentials are processed
-            exclusively by Razorpay and are never stored by us.
+            <strong>Payment Information:</strong> Your chosen payment method (Online Payment or
+            Cash on Delivery) and payment confirmation status. Your card details, netbanking
+            credentials, and UPI PIN are handled directly by our payment partner and are never
+            stored by us.
           </li>
           <li>
-            <strong>Contact Enquiries:</strong> Your name, email address, and message submitted
-            through the Contact Us form.
+            <strong>Customer Enquiries:</strong> Your name, email address, and message when you
+            contact us for support or bulk orders.
           </li>
         </ul>
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-lg font-bold text-gray-900">2. How We Use Your Data</h2>
+        <h2 className="text-lg font-bold text-gray-900">2. How We Use Your Information</h2>
         <ul className="list-disc list-inside space-y-1.5 text-gray-700">
-          <li>To authenticate your account and enforce mandatory sign-in cart protection.</li>
-          <li>To process payments, verify Razorpay signatures, fulfill deliveries, and generate client-side PDF invoices.</li>
-          <li>To process pending order cancellations and restore product inventory.</li>
-          <li>To respond to customer support and bulk order enquiries.</li>
+          <li>To keep your shopping cart and account signed in securely.</li>
+          <li>To verify payments, pack and ship your orders, and prepare your order invoices.</li>
+          <li>To process order cancellations and keep product stock accurate.</li>
+          <li>To reply to your questions, delivery requests, and bulk stationery enquiries.</li>
         </ul>
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-lg font-bold text-gray-900">3. Data Retention</h2>
+        <h2 className="text-lg font-bold text-gray-900">3. How Long We Keep Your Data</h2>
         <p className="text-gray-700">
-          We retain your account profile for as long as your account remains active. Order and
-          invoice records are retained as required for order support, warranty/returns, and
-          applicable Indian tax and accounting obligations. Browser-local preferences (cart
-          items, saved shipping form draft, and theme mode) remain only on your device until
-          cleared by you.
+          We keep your account details for as long as your account stays active. Order and
+          invoice records are kept for customer service and as required under Indian tax and
+          accounting laws. Items saved in your browser (like your shopping cart, light/dark
+          theme preference, and typed address draft) remain only on your device until you clear
+          them.
         </p>
       </section>
 
       <section className="space-y-2">
         <h2 className="text-lg font-bold text-gray-900">
-          4. Your Rights &amp; How to Request Deletion
+          4. Your Rights &amp; Requesting Deletion
         </h2>
         <p className="text-gray-700">
-          You may request access to, correction of, or deletion of your personal account and
-          associated profile/address data at any time by emailing{' '}
+          You have the right to access, correct, or request deletion of your personal account
+          and saved delivery information. Simply email{' '}
           <a
             href="mailto:shubhdeepenterprise@gmail.com?subject=Data%20Deletion%20Request"
             className="text-indigo-700 font-semibold hover:underline"
           >
             shubhdeepenterprise@gmail.com
           </a>{' '}
-          from your registered email address. Verified requests are acknowledged within 48 hours
-          and completed within 7 business days (excluding records we are legally required to
-          retain for statutory tax compliance).
+          from your registered email address. We acknowledge requests within 48 hours and
+          complete verified deletions within 7 business days (except invoice records required by
+          law).
         </p>
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-lg font-bold text-gray-900">5. Third-Party Service Providers</h2>
+        <h2 className="text-lg font-bold text-gray-900">5. Sharing with Trusted Partners</h2>
         <p className="text-gray-700">
-          We share data strictly as necessary with our infrastructure and payment partners:
-          Supabase (authentication and Mumbai-hosted PostgreSQL database), Vercel (application
-          hosting), and Razorpay (online payment processing). We do not sell or rent customer
-          data to third-party advertisers.
+          We only share necessary details with trusted service providers who help us host our
+          storefront, store order records securely in India, and process online payments. We
+          never sell, rent, or trade your personal information to advertisers or data brokers.
         </p>
       </section>
     </LegalDocumentLayout>

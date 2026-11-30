@@ -2,6 +2,7 @@ import { requireAuth } from '@/lib/actions/auth';
 import { getOrderById } from '@/lib/actions/orders';
 import { CancelOrderButton } from '@/components/CancelOrderButton';
 import { DownloadInvoiceButton } from '@/components/DownloadInvoiceButton';
+import { PayOnlineButton } from '@/components/PayOnlineButton';
 import { notFound } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -70,6 +71,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
               Payment: {order.payment_status.toUpperCase()}
             </p>
             <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <PayOnlineButton order={order} />
               <DownloadInvoiceButton order={order} />
               {order.status === 'pending' && <CancelOrderButton orderId={order.id} />}
             </div>

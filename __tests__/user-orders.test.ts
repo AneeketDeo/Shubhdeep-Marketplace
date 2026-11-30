@@ -50,7 +50,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   })),
 }));
 
-import { createOrder, getOrderById, cancelOrder } from '@/lib/actions/orders';
+import { createOrder, getOrderById, cancelOrder, markOrderPaid } from '@/lib/actions/orders';
 
 describe('User Side — Orders, Razorpay Verification & Cancellation', () => {
   beforeEach(() => {
@@ -310,5 +310,65 @@ describe('User Side — Orders, Razorpay Verification & Cancellation', () => {
     const failRes = await cancelOrder('ord-1');
     expect(failRes.success).toBe(false);
     expect(failRes.error).toContain('Only pending orders');
+  });
+
+  it('allows owner to pay online after placing a COD order and rejects invalid signature', async () => {
+    mockGetCurrentUser.mockResolvedValue({ id: 'owner-1', email: 'o@example.com' });
+
+    const paymentUpdates: unknown[] = [];
+    mockAdminFrom.mockImplementation((table: string) => {
+      if (table === 'settings') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { value: { enabled: true } }, error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === 'orders') {
+        return {
+          select: () => ({
+            eq: () => ({
+              single: async () => ({
+                data: {
+                  id: 'ord-cod-1',
+                  user_id: 'owner-1',
+                  status: 'pending',
+                  payment_status: 'cod',
+                },
+                error: null,
+              }),
+            }),
+          }),
+          update: (payload: unknown) => {
+            paymentUpdates.push(payload);
+            return { eq: async () => ({ error: null }) };
+          },
+        };
+      }
+      return {};
+    });
+
+    const badPay = await markOrderPaid('ord-cod-1', {
+      razorpayOrderId: 'order_1',
+      razorpayPaymentId: 'pay_1',
+      razorpaySignature: 'tampered',
+    });
+    expect(badPay.success).toBe(false);
+    expect(paymentUpdates).toHaveLength(0);
+
+    const validSig = crypto
+      .createHmac('sha256', 'test_secret_123')
+      .update('order_1|pay_1')
+      .digest('hex');
+
+    const goodPay = await markOrderPaid('ord-cod-1', {
+      razorpayOrderId: 'order_1',
+      razorpayPaymentId: 'pay_1',
+      razorpaySignature: validSig,
+    });
+    expect(goodPay).toEqual({ success: true });
+    expect(paymentUpdates[0]).toEqual({ payment_status: 'paid' });
   });
 });

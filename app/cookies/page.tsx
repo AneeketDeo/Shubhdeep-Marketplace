@@ -3,82 +3,90 @@ import { LegalDocumentLayout } from '@/components/LegalDocumentLayout';
 export const metadata = {
   title: 'Cookie Policy — Shubhdeep Enterprises',
   description:
-    'Detailed list of essential authentication cookies and local browser storage keys used on Shubhdeep Marketplace, and how to control them.',
+    'Plain-language explanation of the essential cookies and device preferences used on Shubhdeep Marketplace, and how to control them.',
 };
 
 export default function CookiePolicyPage() {
   return (
     <LegalDocumentLayout
       title="Cookie Policy"
-      subtitle="Clear breakdown of the essential cookies and local browser storage used on Shubhdeep Marketplace."
+      subtitle="A simple breakdown of the essential cookies and device preferences used on Shubhdeep Marketplace."
       lastUpdated="November 30, 2026"
-      currentVersion="1.0"
+      currentVersion="1.1"
       activePath="/cookies"
       plainLanguageSummary={[
-        'We only use strictly necessary authentication cookies and functional browser storage—zero advertising, analytics, or cross-site tracking cookies.',
-        'Supabase auth cookies keep you securely signed in across pages.',
-        'Browser localStorage stores your shopping cart, theme preference (light/dark), and shipping address draft solely on your device.',
-        'You can clear or block cookies and site storage anytime from your browser settings.',
+        'We only use strictly necessary sign-in cookies and basic device preferences—zero advertising or tracking cookies.',
+        'Essential session cookies keep you signed in while browsing, adding to cart, and checking out.',
+        'Your device remembers your shopping cart, light or dark display mode, and saved delivery address for faster checkout.',
+        'You can clear or block cookies and browser storage anytime from your browser settings.',
       ]}
       changelog={[
         {
-          version: 'v1.0',
+          version: 'v1.1',
           date: 'Nov 30, 2026',
           summary:
-            'Initial standalone Cookie Policy documenting Supabase session cookies, localStorage keys (cart-storage, shippingAddress, theme), and browser controls.',
+            'Rewritten in plain customer-readable language without internal storage key names.',
+        },
+        {
+          version: 'v1.0',
+          date: 'Nov 30, 2026',
+          summary: 'Initial standalone Cookie Policy and browser control instructions.',
         },
       ]}
     >
       <section className="space-y-3">
-        <h2 className="text-lg font-bold text-gray-900">1. Cookies &amp; Browser Storage We Use</h2>
+        <h2 className="text-lg font-bold text-gray-900">1. What Cookies &amp; Storage We Use</h2>
         <div className="overflow-x-auto border border-gray-200 rounded-xl">
           <table className="w-full text-left text-xs md:text-sm">
             <thead className="bg-gray-50 text-gray-700">
               <tr>
-                <th className="px-4 py-3 font-semibold">Name / Key</th>
-                <th className="px-4 py-3 font-semibold">Type</th>
-                <th className="px-4 py-3 font-semibold">Purpose</th>
+                <th className="px-4 py-3 font-semibold">Feature</th>
+                <th className="px-4 py-3 font-semibold">How It Is Stored</th>
+                <th className="px-4 py-3 font-semibold">What It Does</th>
                 <th className="px-4 py-3 font-semibold">Category</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 text-gray-700">
               <tr>
-                <td className="px-4 py-3 font-mono text-xs">sb-*-auth-token</td>
-                <td className="px-4 py-3">HTTP Cookie</td>
+                <td className="px-4 py-3 font-semibold text-gray-900">Account Sign-In Session</td>
+                <td className="px-4 py-3">Essential Cookie</td>
                 <td className="px-4 py-3">
-                  Maintains your authenticated customer or admin session via Supabase SSR.
+                  Keeps you safely signed in as you move between pages and place orders.
                 </td>
                 <td className="px-4 py-3 font-semibold text-indigo-800">Strictly Necessary</td>
               </tr>
               <tr>
-                <td className="px-4 py-3 font-mono text-xs">cart-storage</td>
-                <td className="px-4 py-3">localStorage</td>
+                <td className="px-4 py-3 font-semibold text-gray-900">Shopping Cart Items</td>
+                <td className="px-4 py-3">Device Browser Storage</td>
                 <td className="px-4 py-3">
-                  Persists items, quantities, and stock limits in your shopping cart across refreshes.
+                  Remembers the stationery products and quantities in your cart if you refresh
+                  the page.
                 </td>
                 <td className="px-4 py-3 font-semibold text-indigo-800">Essential Functional</td>
               </tr>
               <tr>
-                <td className="px-4 py-3 font-mono text-xs">shippingAddress</td>
-                <td className="px-4 py-3">localStorage</td>
+                <td className="px-4 py-3 font-semibold text-gray-900">Delivery Address Draft</td>
+                <td className="px-4 py-3">Device Browser Storage</td>
                 <td className="px-4 py-3">
-                  Prefills your delivery address on the Checkout page for convenience.
+                  Prefills your delivery address at checkout so you do not have to retype it
+                  every time.
                 </td>
                 <td className="px-4 py-3 font-semibold text-emerald-800">Preference</td>
               </tr>
               <tr>
-                <td className="px-4 py-3 font-mono text-xs">theme</td>
-                <td className="px-4 py-3">localStorage</td>
+                <td className="px-4 py-3 font-semibold text-gray-900">Display Theme</td>
+                <td className="px-4 py-3">Device Browser Storage</td>
                 <td className="px-4 py-3">
-                  Remembers your Light Mode or Dark Mode selection (defaults to Light Mode).
+                  Remembers whether you chose Light Mode or Dark Mode (defaults to Light Mode).
                 </td>
                 <td className="px-4 py-3 font-semibold text-emerald-800">Preference</td>
               </tr>
               <tr>
-                <td className="px-4 py-3 font-mono text-xs">Razorpay Checkout</td>
-                <td className="px-4 py-3">Third-Party Session</td>
+                <td className="px-4 py-3 font-semibold text-gray-900">Online Payment Modal</td>
+                <td className="px-4 py-3">Payment Gateway Session</td>
                 <td className="px-4 py-3">
-                  Loaded only when you open Razorpay Checkout to process online payments securely.
+                  Used only when you open Razorpay Checkout to securely complete an online
+                  payment.
                 </td>
                 <td className="px-4 py-3 font-semibold text-indigo-800">Payment Security</td>
               </tr>
@@ -88,28 +96,28 @@ export default function CookiePolicyPage() {
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-lg font-bold text-gray-900">2. Advertising &amp; Analytics Cookies</h2>
+        <h2 className="text-lg font-bold text-gray-900">2. No Advertising or Tracking Cookies</h2>
         <p className="text-gray-700">
-          Shubhdeep Marketplace does <strong>not</strong> use third-party advertising networks,
-          behavioral profiling pixels, or cross-site tracking cookies.
+          Shubhdeep Marketplace does <strong>not</strong> place third-party advertising
+          cookies, social media tracking pixels, or cross-website behavioral trackers.
         </p>
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-lg font-bold text-gray-900">3. How You Can Control Cookies</h2>
+        <h2 className="text-lg font-bold text-gray-900">3. Managing &amp; Clearing Cookies</h2>
         <ul className="list-disc list-inside space-y-1.5 text-gray-700">
           <li>
-            <strong>Sign Out:</strong> Clicking Sign Out clears your active Supabase session
-            cookies immediately.
+            <strong>Sign Out Anytime:</strong> Clicking Sign Out immediately removes your
+            active sign-in session cookie.
           </li>
           <li>
-            <strong>Clear Cart / Browser Data:</strong> You can clear your cart via the Cart page
-            or clear cookies and `localStorage` from your browser settings (Chrome, Edge, Safari,
-            Firefox → Site Settings / Privacy &amp; Security).
+            <strong>Browser Controls:</strong> You can delete or block cookies and site data in
+            your browser settings (Chrome, Edge, Safari, or Firefox → Privacy &amp; Site
+            Settings).
           </li>
           <li>
-            Note that blocking strictly necessary session cookies will prevent signing in, adding
-            items to cart, and viewing your orders.
+            Please note that blocking essential sign-in cookies will prevent signing in, adding
+            items to your cart, and viewing your orders.
           </li>
         </ul>
       </section>

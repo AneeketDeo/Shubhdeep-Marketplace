@@ -58,11 +58,24 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
     }
   });
 
-  it('publishes Privacy, Terms, and Cookie pages with summary, timestamp, changelog, and legal contact', () => {
+  it('publishes user-readable Privacy, Terms, Cookie, and Security pages without internal technical details', () => {
     const pages = [
-      { file: 'app/privacy/page.tsx', extra: 'Request Deletion' },
+      { file: 'app/privacy/page.tsx', extra: 'Requesting Deletion' },
       { file: 'app/terms/page.tsx', extra: 'Limitation of Liability' },
-      { file: 'app/cookies/page.tsx', extra: 'cart-storage' },
+      { file: 'app/cookies/page.tsx', extra: 'Shopping Cart Items' },
+    ];
+
+    const technicalTokens = [
+      'SUPABASE_SERVICE_ROLE_KEY',
+      'RAZORPAY_KEY_SECRET',
+      'ADMIN_EMAIL',
+      'RESEND_API_KEY',
+      'cart-storage',
+      'sb-*-auth-token',
+      'assertAdmin()',
+      'requireAdmin()',
+      'bcrypt',
+      'HMAC-SHA256',
     ];
 
     for (const p of pages) {
@@ -71,6 +84,17 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
       expect(content).toContain('plainLanguageSummary');
       expect(content).toContain('changelog');
       expect(content).toContain(p.extra);
+      for (const token of technicalTokens) {
+        expect(content).not.toContain(token);
+      }
+    }
+
+    const secContent = fs.readFileSync(
+      path.join(process.cwd(), 'app/security/page.tsx'),
+      'utf8'
+    );
+    for (const token of technicalTokens) {
+      expect(secContent).not.toContain(token);
     }
 
     const layoutContent = fs.readFileSync(
