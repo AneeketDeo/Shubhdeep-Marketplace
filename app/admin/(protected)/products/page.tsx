@@ -58,13 +58,13 @@ export default async function AdminProductsPage() {
                 return (
                   <tr key={product.id}>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="relative h-16 w-16 bg-gray-100 rounded-lg overflow-hidden">
+                      <div className="relative h-16 w-16 bg-slate-50 border border-gray-100 rounded-lg overflow-hidden">
                         <Image
                           src={product.images?.[0] || '/placeholder-product.svg'}
                           alt={product.title}
                           fill
                           unoptimized
-                          className="object-cover"
+                          className="object-contain p-1"
                         />
                       </div>
                     </td>

@@ -173,13 +173,13 @@ export function Navbar() {
                           onClick={() => setShowDropdown(false)}
                           className="flex items-center gap-3 px-4 py-2.5 hover:bg-indigo-50 transition"
                         >
-                          <div className="relative h-10 w-10 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0">
+                          <div className="relative h-10 w-10 rounded-lg overflow-hidden bg-slate-50 border border-gray-100 flex-shrink-0">
                             <Image
                               src={item.images?.[0] || '/placeholder-product.svg'}
                               alt={item.title}
                               fill
                               unoptimized
-                              className="object-cover"
+                              className="object-contain p-0.5"
                             />
                           </div>
                           <div className="flex-1 min-w-0">

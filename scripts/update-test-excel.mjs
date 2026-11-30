@@ -222,6 +222,30 @@ const CASE_METADATA = {
     steps: 'Call updateOrderStatus(id, "cancelled")',
     expected: 'Returns clear guidance pointing to supabase/migration.sql',
   },
+  'enforces strict email validation rules': {
+    side: 'User',
+    module: 'Contact Validation',
+    type: 'Unit',
+    preconditions: 'Valid and malformed email strings',
+    steps: 'Call isStrictValidEmail on edge cases',
+    expected: 'Accepts valid emails; rejects missing TLD, double dots, spaces',
+  },
+  'rejects invalid email and returns mailto fallback when Resend is unconfigured': {
+    side: 'User',
+    module: 'Contact API',
+    type: 'Integration',
+    preconditions: 'RESEND_API_KEY unset',
+    steps: 'POST invalid email then valid email to /api/contact',
+    expected: '400 for invalid email; 200 with mailtoUrl to shubhdeepenterprise@gmail.com',
+  },
+  'sends email to shubhdeepenterprise@gmail.com via Resend when configured': {
+    side: 'User',
+    module: 'Contact API',
+    type: 'Integration',
+    preconditions: 'RESEND_API_KEY configured',
+    steps: 'POST inquiry to /api/contact',
+    expected: 'Dispatches email via Resend API and returns deliveredViaEmail=true',
+  },
 };
 
 const userRows = [];

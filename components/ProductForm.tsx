@@ -268,7 +268,7 @@ export function ProductForm({ product, categories }: ProductFormProps) {
                 alt={`Product ${index + 1}`}
                 fill
                 unoptimized
-                className="object-cover rounded-xl border border-gray-200"
+                className="object-contain p-1 bg-slate-50 rounded-xl border border-gray-200"
               />
               <button
                 type="button"

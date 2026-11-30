@@ -42,12 +42,12 @@ export default async function ProductDetailPage({ params }: PageProps) {
       <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 md:p-8 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-8 mb-12">
         {/* Product Images */}
         <div className="space-y-4">
-          <div className="relative h-96 w-full bg-gray-100 rounded-xl overflow-hidden">
+          <div className="relative h-96 w-full bg-slate-50 border border-gray-100 rounded-xl overflow-hidden">
             <Image
               src={product.images?.[0] || '/placeholder-product.svg'}
               alt={product.title}
               fill
-              className="object-cover"
+              className="object-contain p-4"
               priority
             />
             {hasDiscount && (
@@ -61,14 +61,14 @@ export default async function ProductDetailPage({ params }: PageProps) {
               {product.images.slice(1, 4).map((image, idx) => (
                 <div
                   key={idx}
-                  className="relative h-24 w-full bg-gray-100 rounded-lg overflow-hidden border border-gray-200"
+                  className="relative h-24 w-full bg-slate-50 rounded-lg overflow-hidden border border-gray-200"
                 >
                   <Image
                     src={image}
                     alt={`${product.title} ${idx + 2}`}
                     fill
                     loading="lazy"
-                    className="object-cover"
+                    className="object-contain p-1.5"
                   />
                 </div>
               ))}

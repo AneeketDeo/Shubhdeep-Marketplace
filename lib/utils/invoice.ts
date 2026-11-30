@@ -4,7 +4,8 @@ export const STORE_INVOICE_INFO = {
   name: 'Shubhdeep Marketplace',
   email: 'shubhdeepenterprise@gmail.com',
   phone: '8830864523',
-  address: 'Shop No 1, Nirmitee Icon, Near Raykar nagar bus stop',
+  address:
+    'Shop No 1, Nirmitee Icon, Near Raykar Nagar Bus Stop, Besides Murli Veg, Dhayari, Pune - 411041',
   hours: 'Monday to Sunday: 10:00 AM - 10:00 PM',
 };
 

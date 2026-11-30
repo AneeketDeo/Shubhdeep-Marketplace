@@ -2,6 +2,10 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Mail, Phone, MapPin, Clock } from 'lucide-react';
 
+export const STORE_ADDRESS =
+  'Shop No 1, Nirmitee Icon, Near Raykar Nagar Bus Stop, Besides Murli Veg, Dhayari, Pune - 411041';
+export const STORE_MAP_URL = 'https://maps.app.goo.gl/Hr1ThMZVZ4TDazQz6';
+
 export function Footer() {
   return (
     <footer className="bg-slate-900 text-slate-200 mt-auto border-t border-slate-800">
@@ -50,11 +54,6 @@ export function Footer() {
                   Contact Us
                 </Link>
               </li>
-              <li>
-                <Link href="/admin/login" className="text-slate-400 hover:text-white transition">
-                  Admin Portal
-                </Link>
-              </li>
             </ul>
           </div>
 
@@ -65,7 +64,10 @@ export function Footer() {
             <ul className="space-y-2.5 text-sm text-slate-300">
               <li className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-amber-400 flex-shrink-0" />
-                <a href="mailto:shubhdeepenterprise@gmail.com" className="hover:text-white transition">
+                <a
+                  href="mailto:shubhdeepenterprise@gmail.com"
+                  className="hover:text-white transition"
+                >
                   shubhdeepenterprise@gmail.com
                 </a>
               </li>
@@ -77,7 +79,14 @@ export function Footer() {
               </li>
               <li className="flex items-start gap-2">
                 <MapPin className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
-                <span>Shop No 1, Nirmitee Icon, Near Raykar nagar bus stop</span>
+                <a
+                  href={STORE_MAP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-white hover:underline transition"
+                >
+                  {STORE_ADDRESS}
+                </a>
               </li>
               <li className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-amber-400 flex-shrink-0" />

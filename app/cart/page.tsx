@@ -80,12 +80,12 @@ export default function CartPage() {
                 key={item.id}
                 className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 flex flex-wrap sm:flex-nowrap items-center gap-4 shadow-sm"
               >
-                <div className="relative h-24 w-24 bg-gray-100 rounded-xl overflow-hidden flex-shrink-0">
+                <div className="relative h-24 w-24 bg-slate-50 border border-gray-100 rounded-xl overflow-hidden flex-shrink-0">
                   <Image
                     src={item.image || '/placeholder-product.svg'}
                     alt={item.title}
                     fill
-                    className="object-cover"
+                    className="object-contain p-1.5"
                   />
                 </div>
                 <div className="flex-grow min-w-0">

@@ -67,13 +67,13 @@ export function ProductCard({ product }: ProductCardProps) {
   return (
     <Link href={`/product/${product.id}`} className="group block h-full">
       <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-xl hover:border-indigo-200 transition-all duration-200 flex flex-col h-full">
-        <div className="relative h-52 w-full bg-slate-100 overflow-hidden">
+        <div className="relative h-52 w-full bg-white border-b border-gray-100 overflow-hidden p-3">
           <Image
             src={imageUrl}
             alt={product.title}
             fill
             loading="lazy"
-            className="object-cover group-hover:scale-105 transition-transform duration-300"
+            className="object-contain p-2 group-hover:scale-105 transition-transform duration-300"
             sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
           />
           {hasDiscount && (

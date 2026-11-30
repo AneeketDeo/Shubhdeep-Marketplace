@@ -88,12 +88,12 @@ export default async function OrderDetailPage({ params }: PageProps) {
                 >
                   {item.product && (
                     <>
-                      <div className="relative h-20 w-20 bg-gray-100 rounded-xl overflow-hidden flex-shrink-0">
+                      <div className="relative h-20 w-20 bg-slate-50 border border-gray-100 rounded-xl overflow-hidden flex-shrink-0">
                         <Image
                           src={item.product.images?.[0] || '/placeholder-product.svg'}
                           alt={item.product.title}
                           fill
-                          className="object-cover"
+                          className="object-contain p-1"
                         />
                       </div>
                       <div className="flex-grow">
