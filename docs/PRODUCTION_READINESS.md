@@ -14,6 +14,17 @@ Last audited: 2026-11-30
 | **Incident history** | Done | Published transparent incident log on `/security` (`No disclosed customer data breaches or security incidents to date`). | Update `/security` if any future incident occurs. |
 | **Penetration testing & audits** | Automated Done / 3rd-Party Optional | Executed `npm run security:audit` (**16/16 checks passed**), `npm run test:report` (**30/30 tests passed**), and `npm audit fix` (patched `axios`, `ws`, `source-map-js`, `picomatch`, `minimatch`, `flatted`, `ajv`, `vitest`). `/security` includes report-request workflow. | Optional: Run free external scans (**Mozilla Observatory**, **SecurityHeaders.com**, **SSL Labs**, **GitHub Dependabot/CodeQL**) on your live URL; 5 remaining prod audit items are `next` (16.0.10 → 16.4.6), `zod` (v3 → v4), and admin-only `xlsx`. |
 
+## Privacy Checklist Status
+
+| Item | Status | Implemented in Website / Repo |
+| --- | --- | --- |
+| **Privacy policy** | Done | Published `/privacy` with plain-language TL;DR summary, data collected, usage, retention schedule, and deletion request process (`shubhdeepenterprise@gmail.com`). |
+| **Terms of service** | Done | Published `/terms` with plain-language summary, user responsibilities, acceptable use, order/cancellation rules, limitation of liability, and Pune/India governing law. |
+| **Cookie policy** | Done | Published standalone `/cookies` detailing `sb-*-auth-token` cookies, `localStorage` keys (`cart-storage`, `shippingAddress`, `theme`), Razorpay checkout session, and browser control instructions. |
+| **Last updated date** | Done | Displayed clearly at the top of `/privacy`, `/terms`, and `/cookies` (`November 30, 2026`, `Version 1.0`). |
+| **Version history / changelog** | Done | Included plain-English Version History & Changelog section on every legal page via `LegalDocumentLayout`. |
+| **Contact for legal queries** | Done | Dedicated Privacy & Legal Contact block (`shubhdeepenterprise@gmail.com`, `8830864523`, Dhayari, Pune address) on every legal page, plus Footer & Signup links. |
+
 ## Operational & Payment Go-Live Status
 
 - [x] **Security Headers & `security.txt`**: Active & verified (`16/16` checks passed).

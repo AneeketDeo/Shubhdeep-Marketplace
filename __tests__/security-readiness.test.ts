@@ -57,4 +57,27 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
       }
     }
   });
+
+  it('publishes Privacy, Terms, and Cookie pages with summary, timestamp, changelog, and legal contact', () => {
+    const pages = [
+      { file: 'app/privacy/page.tsx', extra: 'Request Deletion' },
+      { file: 'app/terms/page.tsx', extra: 'Limitation of Liability' },
+      { file: 'app/cookies/page.tsx', extra: 'cart-storage' },
+    ];
+
+    for (const p of pages) {
+      const content = fs.readFileSync(path.join(process.cwd(), p.file), 'utf8');
+      expect(content).toContain('lastUpdated="November 30, 2026"');
+      expect(content).toContain('plainLanguageSummary');
+      expect(content).toContain('changelog');
+      expect(content).toContain(p.extra);
+    }
+
+    const layoutContent = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'LegalDocumentLayout.tsx'),
+      'utf8'
+    );
+    expect(layoutContent).toContain('shubhdeepenterprise@gmail.com');
+    expect(layoutContent).toContain('Version History');
+  });
 });

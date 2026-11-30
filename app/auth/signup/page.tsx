@@ -141,6 +141,17 @@ function SignupForm() {
           >
             {loading ? 'Signing up...' : 'Sign Up'}
           </button>
+          <p className="text-center text-xs text-gray-600">
+            By signing up, you agree to our{' '}
+            <Link href="/terms" className="text-indigo-700 hover:underline font-medium">
+              Terms of Service
+            </Link>{' '}
+            and{' '}
+            <Link href="/privacy" className="text-indigo-700 hover:underline font-medium">
+              Privacy Policy
+            </Link>
+            .
+          </p>
           <p className="text-center text-sm text-gray-700">
             Already have an account?{' '}
             <Link

@@ -101,8 +101,22 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="border-t border-slate-800 mt-8 pt-6 text-center text-xs text-slate-400">
-          <p>&copy; {new Date().getFullYear()} Shubhdeep Marketplace. All rights reserved.</p>
+        <div className="border-t border-slate-800 mt-8 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+          <p>&copy; {new Date().getFullYear()} Shubhdeep Enterprises. All rights reserved.</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/privacy" className="hover:text-white transition">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-white transition">
+              Terms of Service
+            </Link>
+            <Link href="/cookies" className="hover:text-white transition">
+              Cookie Policy
+            </Link>
+            <Link href="/security" className="hover:text-white transition">
+              Trust &amp; Security
+            </Link>
+          </div>
         </div>
       </div>
     </footer>

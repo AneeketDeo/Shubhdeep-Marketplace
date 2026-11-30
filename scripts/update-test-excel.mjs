@@ -270,6 +270,14 @@ const CASE_METADATA = {
     steps: 'Scan all "use client" files for service-role/Razorpay/Resend secrets',
     expected: 'Zero server-only secret references in client components',
   },
+  'publishes Privacy, Terms, and Cookie pages with summary, timestamp, changelog, and legal contact': {
+    side: 'User',
+    module: 'Privacy & Legal Pages',
+    type: 'Unit',
+    preconditions: '/privacy, /terms, /cookies pages exist',
+    steps: 'Verify plain-language summary, lastUpdated, changelog, and legal contact',
+    expected: 'All 3 legal pages include summary, version history, timestamp, and contact',
+  },
 };
 
 const userRows = [];

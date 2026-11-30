@@ -118,6 +118,18 @@ try {
       `HTTP ${secTxtRes.status}`
     );
 
+    for (const legalPath of ['/privacy', '/terms', '/cookies']) {
+      const legalRes = await fetch(`http://localhost:${PORT}${legalPath}`);
+      const legalBody = await legalRes.text();
+      record(
+        `Legal: GET ${legalPath} includes last updated & contact`,
+        legalRes.status === 200 &&
+          legalBody.includes('Last updated:') &&
+          legalBody.includes('shubhdeepenterprise@gmail.com'),
+        `HTTP ${legalRes.status}`
+      );
+    }
+
     for (const adminPath of ['/admin/products', '/admin/categories', '/admin/orders', '/admin/settings', '/orders']) {
       const res = await fetch(`http://localhost:${PORT}${adminPath}`, { redirect: 'manual' });
       record(`Access Control: Unauthenticated GET ${adminPath}`, res.status === 307, `HTTP ${res.status}`);
