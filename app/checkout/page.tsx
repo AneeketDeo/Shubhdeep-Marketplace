@@ -95,7 +95,9 @@ export default function CheckoutPage() {
 
   const handleRazorpayPayment = async (
     orderId: string,
-    address: AddressFormData
+    address: AddressFormData,
+    keyId?: string,
+    serverAmount?: number
   ): Promise<RazorpayResponse> => {
     return new Promise((resolve, reject) => {
       const RazorpayCtor = (window as any).Razorpay;
@@ -104,9 +106,15 @@ export default function CheckoutPage() {
         return;
       }
 
+      const resolvedKey = (keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '').trim();
+      if (!resolvedKey) {
+        reject(new Error('Razorpay Key ID is not configured.'));
+        return;
+      }
+
       const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID!,
-        amount: Math.round(getTotal() * 100),
+        key: resolvedKey,
+        amount: serverAmount ?? Math.round(getTotal() * 100),
         currency: 'INR',
         name: 'Shubhdeep Marketplace',
         description: 'Order Payment',
@@ -174,7 +182,12 @@ export default function CheckoutPage() {
           throw new Error(razorpayData.error || 'Failed to create Razorpay order');
         }
 
-        const paymentResult = await handleRazorpayPayment(razorpayData.orderId, data);
+        const paymentResult = await handleRazorpayPayment(
+          razorpayData.orderId,
+          data,
+          razorpayData.keyId,
+          razorpayData.amount
+        );
         razorpayOrderId = paymentResult.razorpay_order_id;
         razorpayPaymentId = paymentResult.razorpay_payment_id;
         razorpaySignature = paymentResult.razorpay_signature;

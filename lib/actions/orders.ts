@@ -113,7 +113,7 @@ export async function createOrder(data: {
         return { orderId: '', error: 'Razorpay payment is currently disabled' };
       }
 
-      const keySecret = process.env.RAZORPAY_KEY_SECRET;
+      const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
       if (!keySecret) {
         return { orderId: '', error: 'Razorpay is not configured on the server' };
       }
