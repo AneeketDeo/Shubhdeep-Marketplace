@@ -2,9 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { read, utils } from 'xlsx';
 import { bulkCreateProducts } from '@/lib/actions/admin';
 import { getCategories } from '@/lib/actions/products';
+import { getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
 
 export async function POST(req: NextRequest) {
   try {
+    const user = await getCurrentUser();
+
+    if (!user || !(await isAdminEmail(user.email))) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const formData = await req.formData();
     const file = formData.get('file') as File;
 
@@ -15,7 +22,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validate file type
     const fileName = file.name.toLowerCase();
     if (!fileName.endsWith('.xlsx') && !fileName.endsWith('.xls')) {
       return NextResponse.json(
@@ -24,15 +30,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Read file buffer
     const buffer = await file.arrayBuffer();
     const workbook = read(buffer, { type: 'buffer' });
-    
-    // Get first sheet
+
     const sheetName = workbook.SheetNames[0];
+    if (!sheetName) {
+      return NextResponse.json(
+        { error: 'Excel workbook contains no sheets' },
+        { status: 400 }
+      );
+    }
     const worksheet = workbook.Sheets[sheetName];
-    
-    // Convert to JSON
+
     const data = utils.sheet_to_json(worksheet, { raw: false });
 
     if (!Array.isArray(data) || data.length === 0) {
@@ -42,17 +51,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Get all categories for mapping
     const categories = await getCategories();
     const categoryMap = new Map(
       categories.map((cat) => [cat.name.toLowerCase().trim(), cat.id])
     );
 
-    // Validate and transform data
     const products: Array<{
       title: string;
       description: string;
       price: number;
+      mrp?: number | null;
       stock: number;
       category_id: string;
       images: string[];
@@ -61,17 +69,21 @@ export async function POST(req: NextRequest) {
     const errors: string[] = [];
 
     for (let i = 0; i < data.length; i++) {
-      const row = data[i] as any;
-      const rowNum = i + 2; // +2 because row 1 is header, and arrays are 0-indexed
+      const rawRow = data[i] as Record<string, unknown>;
+      const rowNum = i + 2;
 
-      // Extract and validate fields (case-insensitive column matching)
-      const title = String(row.title || row.Title || row.TITLE || '').trim();
-      const description = String(row.description || row.Description || row.DESCRIPTION || '').trim();
-      const priceStr = String(row.price || row.Price || row.PRICE || '0').trim();
-      const stockStr = String(row.stock || row.Stock || row.STOCK || '0').trim();
-      const categoryName = String(row.category || row.Category || row.CATEGORY || row.category_id || row.Category_ID || row.CATEGORY_ID || '').trim();
+      const row: Record<string, string> = {};
+      for (const [k, v] of Object.entries(rawRow)) {
+        row[k.trim().toLowerCase()] = String(v ?? '').trim();
+      }
 
-      // Validate required fields
+      const title = row['title'] || '';
+      const description = row['description'] || '';
+      const priceStr = (row['price'] || '0').replace(/^[₹$]\s*/, '').replace(/,/g, '');
+      const mrpRaw = (row['mrp'] || '').replace(/^[₹$]\s*/, '').replace(/,/g, '');
+      const stockStr = (row['stock'] || '0').replace(/,/g, '');
+      const categoryName = row['category'] || row['category_id'] || '';
+
       if (!title) {
         errors.push(`Row ${rowNum}: Title is required`);
         continue;
@@ -82,24 +94,35 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Parse price
-      const price = parseFloat(priceStr);
-      if (isNaN(price) || price <= 0) {
-        errors.push(`Row ${rowNum}: Invalid price "${priceStr}"`);
+      const price = Number(priceStr);
+      if (!Number.isFinite(price) || price <= 0) {
+        errors.push(`Row ${rowNum}: Invalid price "${row['price'] || ''}"`);
         continue;
       }
 
-      // Parse stock
-      const stock = parseInt(stockStr, 10);
-      if (isNaN(stock) || stock < 0) {
-        errors.push(`Row ${rowNum}: Invalid stock "${stockStr}"`);
+      let mrp: number | null = null;
+      if (mrpRaw !== '') {
+        const parsedMrp = Number(mrpRaw);
+        if (!Number.isFinite(parsedMrp) || parsedMrp < price) {
+          errors.push(`Row ${rowNum}: MRP ("${row['mrp']}") must be >= selling price (${price})`);
+          continue;
+        }
+        mrp = parsedMrp;
+      }
+
+      const stock = Number(stockStr);
+      if (!Number.isInteger(stock) || stock < 0) {
+        errors.push(`Row ${rowNum}: Invalid stock "${row['stock'] || ''}"`);
         continue;
       }
 
-      // Find category
+      if (!categoryName) {
+        errors.push(`Row ${rowNum}: Category is required`);
+        continue;
+      }
+
       let categoryId = categoryName;
-      
-      // If categoryName is not a UUID, try to find by name
+
       if (!categoryName.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)) {
         const foundCategory = categoryMap.get(categoryName.toLowerCase());
         if (!foundCategory) {
@@ -108,7 +131,6 @@ export async function POST(req: NextRequest) {
         }
         categoryId = foundCategory;
       } else {
-        // Validate UUID exists in categories
         const categoryExists = categories.some((cat) => cat.id === categoryId);
         if (!categoryExists) {
           errors.push(`Row ${rowNum}: Category ID "${categoryId}" not found`);
@@ -120,34 +142,33 @@ export async function POST(req: NextRequest) {
         title,
         description,
         price,
+        ...(mrp !== null ? { mrp } : {}),
         stock,
         category_id: categoryId,
-        images: [], // Images excluded as per requirement
+        images: [],
       });
     }
 
-    // If there are validation errors, return them
     if (errors.length > 0 && products.length === 0) {
       return NextResponse.json(
-        { 
+        {
           error: 'Validation failed',
-          details: errors 
+          details: errors,
         },
         { status: 400 }
       );
     }
 
-    // Create products
     if (products.length > 0) {
       const result = await bulkCreateProducts(products);
-      
+
       if (!result.success) {
         return NextResponse.json(
-          { 
+          {
             error: result.error || 'Failed to create products',
             created: result.created || 0,
             failed: result.failed || products.length,
-            validationErrors: errors.length > 0 ? errors : undefined
+            validationErrors: errors.length > 0 ? errors : undefined,
           },
           { status: 500 }
         );
@@ -158,7 +179,7 @@ export async function POST(req: NextRequest) {
         created: result.created || 0,
         failed: errors.length,
         validationErrors: errors.length > 0 ? errors : undefined,
-        message: `Successfully created ${result.created} product(s)${errors.length > 0 ? `, ${errors.length} row(s) had errors` : ''}`
+        message: `Successfully created ${result.created} product(s)${errors.length > 0 ? `, ${errors.length} row(s) had errors` : ''}`,
       });
     }
 
@@ -174,4 +195,3 @@ export async function POST(req: NextRequest) {
     );
   }
 }
-

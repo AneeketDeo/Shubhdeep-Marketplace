@@ -37,6 +37,7 @@ CREATE TABLE products (
   title TEXT NOT NULL,
   description TEXT NOT NULL,
   price NUMERIC(10, 2) NOT NULL,
+  mrp NUMERIC(10, 2),
   stock INTEGER NOT NULL DEFAULT 0,
   category_id UUID REFERENCES categories(id) ON DELETE SET NULL,
   images TEXT[] DEFAULT ARRAY[]::TEXT[],
@@ -46,7 +47,7 @@ CREATE TABLE products (
 -- Addresses table
 CREATE TABLE addresses (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  user_id UUID NOT NULL,
+  user_id TEXT NOT NULL,
   full_name TEXT NOT NULL,
   phone TEXT NOT NULL,
   address_line TEXT NOT NULL,
@@ -59,13 +60,23 @@ CREATE TABLE addresses (
 -- Orders table
 CREATE TABLE orders (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  user_id UUID NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'shipped', 'delivered')),
+  user_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'shipped', 'delivered', 'cancelled')),
   payment_status TEXT NOT NULL DEFAULT 'cod' CHECK (payment_status IN ('paid', 'cod')),
   total_amount NUMERIC(10, 2) NOT NULL,
   address_id UUID REFERENCES addresses(id) ON DELETE SET NULL,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+-- Settings table (stores admin toggles such as razorpay_enabled)
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+INSERT INTO settings (key, value) VALUES ('razorpay_enabled', '{"enabled": true}'::jsonb)
+ON CONFLICT (key) DO NOTHING;
 
 -- Order items table
 CREATE TABLE order_items (
@@ -145,6 +156,7 @@ ALTER TABLE categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE order_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE addresses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE settings ENABLE ROW LEVEL SECURITY;
 
 -- Products: Public read access
 CREATE POLICY "Public read products" ON products
@@ -156,7 +168,7 @@ FOR SELECT USING (true);
 
 -- Orders: Users can only see their own orders
 CREATE POLICY "Users see own orders" ON orders
-FOR SELECT USING (auth.uid()::text = user_id::text OR user_id LIKE 'guest-%');
+FOR SELECT USING (auth.uid()::text = user_id OR user_id LIKE 'guest-%');
 
 -- Order items: Users can see items from their orders
 CREATE POLICY "Users see own order items" ON order_items
@@ -170,7 +182,7 @@ FOR SELECT USING (
 
 -- Addresses: Users can see their own addresses
 CREATE POLICY "Users see own addresses" ON addresses
-FOR SELECT USING (auth.uid()::text = user_id::text OR user_id LIKE 'guest-%');
+FOR SELECT USING (auth.uid()::text = user_id OR user_id LIKE 'guest-%');
 ```
 
 ## Step 2: Environment Variables

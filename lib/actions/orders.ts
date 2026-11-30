@@ -1,25 +1,184 @@
 'use server';
 
+import crypto from 'crypto';
+import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { Order, OrderItem, Address } from '@/lib/types/database';
+import { assertAdmin, getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
+import { Order, OrderStatus, Address } from '@/lib/types/database';
+
+function verifyRazorpaySignature(
+  orderId: string,
+  paymentId: string,
+  signature: string,
+  secret: string
+): boolean {
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex');
+
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const signatureBuf = Buffer.from(signature, 'utf8');
+
+  if (expectedBuf.length !== signatureBuf.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(expectedBuf, signatureBuf);
+}
+
+async function restoreOrderStock(
+  adminSupabase: ReturnType<typeof createAdminClient>,
+  items: Array<{ product_id: string; quantity: number }>
+) {
+  for (const item of items) {
+    const { error } = await adminSupabase.rpc('decrement_stock', {
+      product_id: item.product_id,
+      quantity: -item.quantity,
+    });
+
+    if (error) {
+      // Fallback if decrement_stock RPC rejects negative quantities
+      const { data: prod } = await adminSupabase
+        .from('products')
+        .select('stock')
+        .eq('id', item.product_id)
+        .single();
+      if (prod) {
+        await adminSupabase
+          .from('products')
+          .update({ stock: prod.stock + item.quantity })
+          .eq('id', item.product_id);
+      }
+    }
+  }
+}
 
 export async function createOrder(data: {
-  userId: string;
-  items: Array<{ productId: string; quantity: number; price: number }>;
+  userId?: string;
+  items: Array<{ productId: string; quantity: number; price?: number }>;
   address: Omit<Address, 'id' | 'user_id'>;
   paymentMethod: 'razorpay' | 'cod';
   razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  razorpaySignature?: string;
 }): Promise<{ orderId: string; error?: string }> {
   const supabase = await createClient();
   const adminSupabase = createAdminClient();
 
   try {
-    // Create or get address
+    if (!data.items || data.items.length === 0) {
+      return { orderId: '', error: 'Order must contain at least one item' };
+    }
+
+    for (const item of data.items) {
+      if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+        return { orderId: '', error: 'Invalid item quantity' };
+      }
+    }
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return { orderId: '', error: 'Please sign in to place an order' };
+    }
+
+    const effectiveUserId = user.id;
+
+    // Verify payment if Razorpay was used
+    if (data.paymentMethod === 'razorpay') {
+      const { data: settingRow } = await adminSupabase
+        .from('settings')
+        .select('value')
+        .eq('key', 'razorpay_enabled')
+        .maybeSingle();
+
+      let razorpayEnabled = true;
+      if (settingRow?.value !== undefined) {
+        if (typeof settingRow.value === 'string') {
+          try {
+            razorpayEnabled = !!JSON.parse(settingRow.value).enabled;
+          } catch {
+            razorpayEnabled = String(settingRow.value) === 'true';
+          }
+        } else if (typeof settingRow.value === 'object' && settingRow.value !== null) {
+          razorpayEnabled = !!(settingRow.value as { enabled?: boolean }).enabled;
+        }
+      }
+
+      if (!razorpayEnabled) {
+        return { orderId: '', error: 'Razorpay payment is currently disabled' };
+      }
+
+      const keySecret = process.env.RAZORPAY_KEY_SECRET;
+      if (!keySecret) {
+        return { orderId: '', error: 'Razorpay is not configured on the server' };
+      }
+
+      if (!data.razorpayOrderId || !data.razorpayPaymentId || !data.razorpaySignature) {
+        return { orderId: '', error: 'Missing Razorpay payment verification details' };
+      }
+
+      const isValid = verifyRazorpaySignature(
+        data.razorpayOrderId,
+        data.razorpayPaymentId,
+        data.razorpaySignature,
+        keySecret
+      );
+
+      if (!isValid) {
+        return { orderId: '', error: 'Invalid Razorpay payment signature' };
+      }
+    }
+
+    // Merge duplicate productIds and fetch authoritative prices & stock from DB
+    const quantityByProduct = new Map<string, number>();
+    for (const item of data.items) {
+      quantityByProduct.set(
+        item.productId,
+        (quantityByProduct.get(item.productId) || 0) + item.quantity
+      );
+    }
+
+    const productIds = Array.from(quantityByProduct.keys());
+    const { data: dbProducts, error: productsError } = await adminSupabase
+      .from('products')
+      .select('id, title, price, stock')
+      .in('id', productIds);
+
+    if (productsError) {
+      return { orderId: '', error: productsError.message };
+    }
+
+    const productMap = new Map((dbProducts || []).map((p) => [p.id, p]));
+    const verifiedItems: Array<{ productId: string; quantity: number; price: number }> = [];
+
+    for (const [productId, quantity] of quantityByProduct.entries()) {
+      const product = productMap.get(productId);
+      if (!product) {
+        return { orderId: '', error: 'One or more products in your cart no longer exist' };
+      }
+      if (product.stock < quantity) {
+        return {
+          orderId: '',
+          error: `Insufficient stock for "${product.title}" (available: ${product.stock})`,
+        };
+      }
+      verifiedItems.push({
+        productId,
+        quantity,
+        price: Number(product.price),
+      });
+    }
+
+    // Create address
     const { data: addressData, error: addressError } = await adminSupabase
       .from('addresses')
       .insert({
-        user_id: data.userId,
+        user_id: effectiveUserId,
         ...data.address,
       })
       .select()
@@ -29,17 +188,15 @@ export async function createOrder(data: {
       return { orderId: '', error: addressError.message };
     }
 
-    // Calculate total
-    const totalAmount = data.items.reduce(
+    const totalAmount = verifiedItems.reduce(
       (sum, item) => sum + item.price * item.quantity,
       0
     );
 
-    // Create order
     const { data: orderData, error: orderError } = await adminSupabase
       .from('orders')
       .insert({
-        user_id: data.userId,
+        user_id: effectiveUserId,
         status: 'pending',
         payment_status: data.paymentMethod === 'razorpay' ? 'paid' : 'cod',
         total_amount: totalAmount,
@@ -49,11 +206,11 @@ export async function createOrder(data: {
       .single();
 
     if (orderError) {
+      await adminSupabase.from('addresses').delete().eq('id', addressData.id);
       return { orderId: '', error: orderError.message };
     }
 
-    // Create order items
-    const orderItems = data.items.map((item) => ({
+    const orderItems = verifiedItems.map((item) => ({
       order_id: orderData.id,
       product_id: item.productId,
       quantity: item.quantity,
@@ -65,16 +222,34 @@ export async function createOrder(data: {
       .insert(orderItems);
 
     if (itemsError) {
+      await adminSupabase.from('orders').delete().eq('id', orderData.id);
+      await adminSupabase.from('addresses').delete().eq('id', addressData.id);
       return { orderId: '', error: itemsError.message };
     }
 
-    // Update product stock
-    for (const item of data.items) {
-      await adminSupabase.rpc('decrement_stock', {
+    const decremented: Array<{ product_id: string; quantity: number }> = [];
+    for (const item of verifiedItems) {
+      const { error: stockError } = await adminSupabase.rpc('decrement_stock', {
         product_id: item.productId,
         quantity: item.quantity,
       });
+
+      if (stockError) {
+        await restoreOrderStock(adminSupabase, decremented);
+        await adminSupabase.from('orders').delete().eq('id', orderData.id);
+        await adminSupabase.from('addresses').delete().eq('id', addressData.id);
+        return { orderId: '', error: stockError.message || 'Insufficient stock' };
+      }
+
+      decremented.push({ product_id: item.productId, quantity: item.quantity });
     }
+
+    revalidatePath('/orders');
+    revalidatePath(`/orders/${orderData.id}`);
+    revalidatePath('/admin/orders');
+    revalidatePath('/admin/products');
+    revalidatePath('/');
+    revalidatePath('/category/all');
 
     return { orderId: orderData.id };
   } catch (error: any) {
@@ -83,8 +258,20 @@ export async function createOrder(data: {
 }
 
 export async function getUserOrders(userId: string): Promise<Order[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    return [];
+  }
+
+  const currentUser = await getCurrentUser();
+  if (!currentUser || (currentUser.id !== userId && !(await isAdminEmail(currentUser.email)))) {
+    return [];
+  }
+
+  const client = process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? createAdminClient()
+    : await createClient();
+
+  const { data, error } = await client
     .from('orders')
     .select('*, address:addresses(*), order_items:order_items(*, product:products(*))')
     .eq('user_id', userId)
@@ -102,8 +289,15 @@ export async function getOrderById(
   orderId: string,
   userId?: string
 ): Promise<Order | null> {
-  const supabase = await createClient();
-  let query = supabase
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    return null;
+  }
+
+  const currentUser = await getCurrentUser();
+  const useAdmin = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const client = useAdmin ? createAdminClient() : await createClient();
+
+  let query = client
     .from('orders')
     .select('*, address:addresses(*), order_items:order_items(*, product:products(*))')
     .eq('id', orderId);
@@ -114,8 +308,21 @@ export async function getOrderById(
 
   const { data, error } = await query.single();
 
-  if (error) {
-    console.error('Error fetching order:', error);
+  if (error || !data) {
+    if (error) console.error('Error fetching order:', error);
+    return null;
+  }
+
+  // Enforce ownership check when reading via admin client
+  const isOwner = currentUser && data.user_id === currentUser.id;
+  const isAdmin = currentUser && (await isAdminEmail(currentUser.email));
+  const isGuestOrder = typeof data.user_id === 'string' && data.user_id.startsWith('guest-');
+
+  if (userId && data.user_id !== userId) {
+    return null;
+  }
+
+  if (!isOwner && !isAdmin && !isGuestOrder) {
     return null;
   }
 
@@ -123,6 +330,7 @@ export async function getOrderById(
 }
 
 export async function getAllOrders(): Promise<Order[]> {
+  await assertAdmin();
   const adminSupabase = createAdminClient();
   const { data, error } = await adminSupabase
     .from('orders')
@@ -139,9 +347,29 @@ export async function getAllOrders(): Promise<Order[]> {
 
 export async function updateOrderStatus(
   orderId: string,
-  status: 'pending' | 'shipped' | 'delivered'
+  status: OrderStatus
 ): Promise<{ success: boolean; error?: string }> {
+  try {
+    await assertAdmin();
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Unauthorized' };
+  }
+
   const adminSupabase = createAdminClient();
+  const { data: existingOrder, error: fetchError } = await adminSupabase
+    .from('orders')
+    .select('id, status, order_items(product_id, quantity)')
+    .eq('id', orderId)
+    .single();
+
+  if (fetchError || !existingOrder) {
+    return { success: false, error: fetchError?.message || 'Order not found' };
+  }
+
+  if (existingOrder.status === 'cancelled' && status !== 'cancelled') {
+    return { success: false, error: 'Cannot reactivate a cancelled order' };
+  }
+
   const { error } = await adminSupabase
     .from('orders')
     .update({ status })
@@ -151,6 +379,74 @@ export async function updateOrderStatus(
     return { success: false, error: error.message };
   }
 
+  if (status === 'cancelled' && existingOrder.status !== 'cancelled') {
+    await restoreOrderStock(
+      adminSupabase,
+      (existingOrder.order_items || []) as Array<{ product_id: string; quantity: number }>
+    );
+  }
+
+  revalidatePath('/admin/orders');
+  revalidatePath('/admin/products');
+  revalidatePath('/orders');
+  revalidatePath(`/orders/${orderId}`);
+  revalidatePath('/');
+  revalidatePath('/category/all');
+
   return { success: true };
 }
 
+export async function cancelOrder(
+  orderId: string
+): Promise<{ success: boolean; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { success: false, error: 'Please sign in to cancel an order' };
+  }
+
+  const adminSupabase = createAdminClient();
+  const { data: order, error: fetchError } = await adminSupabase
+    .from('orders')
+    .select('id, user_id, status, order_items(product_id, quantity)')
+    .eq('id', orderId)
+    .single();
+
+  if (fetchError || !order) {
+    return { success: false, error: 'Order not found' };
+  }
+
+  const isAdmin = await isAdminEmail(user.email);
+  if (order.user_id !== user.id && !isAdmin) {
+    return { success: false, error: 'Unauthorized to cancel this order' };
+  }
+
+  if (order.status !== 'pending') {
+    return {
+      success: false,
+      error: `Only pending orders can be cancelled (current status: ${order.status})`,
+    };
+  }
+
+  const { error: updateError } = await adminSupabase
+    .from('orders')
+    .update({ status: 'cancelled' })
+    .eq('id', orderId);
+
+  if (updateError) {
+    return { success: false, error: updateError.message };
+  }
+
+  await restoreOrderStock(
+    adminSupabase,
+    (order.order_items || []) as Array<{ product_id: string; quantity: number }>
+  );
+
+  revalidatePath('/orders');
+  revalidatePath(`/orders/${orderId}`);
+  revalidatePath('/admin/orders');
+  revalidatePath('/admin/products');
+  revalidatePath('/');
+  revalidatePath('/category/all');
+
+  return { success: true };
+}

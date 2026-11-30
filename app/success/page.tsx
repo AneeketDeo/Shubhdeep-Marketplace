@@ -12,51 +12,64 @@ export default async function SuccessPage({ searchParams }: PageProps) {
 
   if (!order) {
     return (
-      <div className="container mx-auto px-4 py-12 text-center">
-        <h1 className="text-3xl font-bold mb-4">Order Not Found</h1>
-        <Link
-          href="/"
-          className="inline-block bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700"
-        >
-          Go to Home
-        </Link>
+      <div className="container mx-auto px-4 py-14 text-center max-w-lg">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-8 shadow-sm space-y-4">
+          <h1 className="text-3xl font-bold">Order Not Found</h1>
+          <p className="text-sm text-gray-600">
+            We couldn&apos;t locate this order. Please sign in and check your orders page.
+          </p>
+          <div className="flex justify-center gap-3 pt-2">
+            <Link
+              href="/orders"
+              className="bg-indigo-900 text-white px-5 py-2.5 rounded-xl font-semibold hover:bg-indigo-800"
+            >
+              My Orders
+            </Link>
+            <Link
+              href="/"
+              className="bg-gray-200 text-gray-800 px-5 py-2.5 rounded-xl font-semibold hover:bg-gray-300"
+            >
+              Go to Home
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
 
   const deliveryDate = new Date(order.created_at);
-  deliveryDate.setDate(deliveryDate.getDate() + 7); // 7 days delivery estimate
+  deliveryDate.setDate(deliveryDate.getDate() + 7);
 
   return (
     <div className="container mx-auto px-4 py-12">
       <div className="max-w-2xl mx-auto text-center">
-        <CheckCircle className="h-20 w-20 text-green-600 mx-auto mb-6" />
-        <h1 className="text-4xl font-bold mb-4">Order Placed Successfully!</h1>
-        <p className="text-gray-800 mb-8">
-          Thank you for your order. We've received your order and will begin processing it right away.
+        <CheckCircle className="h-20 w-20 text-emerald-600 mx-auto mb-5" />
+        <h1 className="text-4xl font-bold mb-3">Order Placed Successfully!</h1>
+        <p className="text-slate-600 dark:text-slate-300 mb-8">
+          Thank you for your order. We&apos;ve received your order and will begin processing it right away.
         </p>
 
-        <div className="bg-white border border-gray-200 rounded-lg p-6 mb-6 text-left">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 mb-6 text-left shadow-sm">
           <h2 className="text-xl font-semibold mb-4 text-gray-900">Order Details</h2>
-          <div className="space-y-2">
+          <div className="space-y-2.5 text-sm">
             <div className="flex justify-between">
-              <span className="text-gray-800">Order ID:</span>
+              <span className="text-gray-600">Order ID:</span>
               <span className="font-semibold text-gray-900">{order.id}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-800">Status:</span>
+              <span className="text-gray-600">Status:</span>
               <span className="font-semibold capitalize text-gray-900">{order.status}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-800">Payment:</span>
+              <span className="text-gray-600">Payment:</span>
               <span className="font-semibold uppercase text-gray-900">{order.payment_status}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-800">Total Amount:</span>
-              <span className="font-semibold text-gray-900">₹{order.total_amount.toFixed(2)}</span>
+              <span className="text-gray-600">Total Amount:</span>
+              <span className="font-bold text-indigo-900">₹{order.total_amount.toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-800">Estimated Delivery:</span>
+              <span className="text-gray-600">Estimated Delivery:</span>
               <span className="font-semibold text-gray-900">
                 {deliveryDate.toLocaleDateString('en-IN', {
                   weekday: 'long',
@@ -70,10 +83,10 @@ export default async function SuccessPage({ searchParams }: PageProps) {
         </div>
 
         {order.address && (
-          <div className="bg-white border border-gray-200 rounded-lg p-6 mb-6 text-left">
-            <h2 className="text-xl font-semibold mb-4 text-gray-900">Delivery Address</h2>
-            <p className="text-gray-900">
-              {order.address.full_name}
+          <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 mb-6 text-left shadow-sm">
+            <h2 className="text-xl font-semibold mb-3 text-gray-900">Delivery Address</h2>
+            <p className="text-gray-800 text-sm leading-relaxed">
+              <strong>{order.address.full_name}</strong>
               <br />
               {order.address.address_line}
               <br />
@@ -84,16 +97,22 @@ export default async function SuccessPage({ searchParams }: PageProps) {
           </div>
         )}
 
-        <div className="flex gap-4 justify-center">
+        <div className="flex flex-wrap gap-4 justify-center">
+          <Link
+            href={`/orders/${order.id}`}
+            className="bg-indigo-900 text-white px-6 py-3 rounded-xl font-semibold hover:bg-indigo-800 transition"
+          >
+            Track Order
+          </Link>
           <Link
             href="/orders"
-            className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700"
+            className="bg-white text-indigo-900 border border-indigo-200 px-6 py-3 rounded-xl font-semibold hover:bg-indigo-50 transition"
           >
-            View Orders
+            View All Orders
           </Link>
           <Link
             href="/category/all"
-            className="bg-gray-200 text-gray-800 px-6 py-3 rounded-lg hover:bg-gray-300"
+            className="bg-gray-200 text-gray-800 px-6 py-3 rounded-xl font-semibold hover:bg-gray-300 transition"
           >
             Continue Shopping
           </Link>
@@ -102,4 +121,3 @@ export default async function SuccessPage({ searchParams }: PageProps) {
     </div>
   );
 }
-

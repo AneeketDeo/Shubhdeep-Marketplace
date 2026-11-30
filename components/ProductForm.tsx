@@ -5,17 +5,28 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import { Product, Category } from '@/lib/types/database';
 import { createProduct, updateProduct } from '@/lib/actions/admin';
 import { createClient } from '@/lib/supabase/client';
+import { useAppAuth } from '@/components/Providers';
 
-const productSchema = z.object({
-  title: z.string().min(1, 'Title is required'),
-  description: z.string().min(1, 'Description is required'),
-  price: z.number().min(0.01, 'Price must be greater than 0'),
-  stock: z.number().min(0, 'Stock cannot be negative'),
-  category_id: z.string().min(1, 'Category is required'),
-});
+const productSchema = z
+  .object({
+    title: z.string().min(1, 'Title is required'),
+    description: z.string().min(1, 'Description is required'),
+    price: z.number().min(0.01, 'Price must be greater than 0'),
+    mrp: z
+      .number()
+      .optional()
+      .or(z.nan().transform(() => undefined)),
+    stock: z.number().min(0, 'Stock cannot be negative'),
+    category_id: z.string().min(1, 'Category is required'),
+  })
+  .refine((data) => data.mrp === undefined || data.mrp >= data.price, {
+    message: 'MRP must be greater than or equal to selling price',
+    path: ['mrp'],
+  });
 
 type ProductFormData = z.infer<typeof productSchema>;
 
@@ -26,6 +37,7 @@ type ProductFormProps = {
 
 export function ProductForm({ product, categories }: ProductFormProps) {
   const router = useRouter();
+  const { showToast } = useAppAuth();
   const [loading, setLoading] = useState(false);
   const [images, setImages] = useState<string[]>(product?.images || []);
   const [uploading, setUploading] = useState(false);
@@ -33,6 +45,7 @@ export function ProductForm({ product, categories }: ProductFormProps) {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<ProductFormData>({
     resolver: zodResolver(productSchema),
@@ -41,11 +54,19 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           title: product.title,
           description: product.description,
           price: product.price,
+          mrp: product.mrp ?? undefined,
           stock: product.stock,
           category_id: product.category_id,
         }
       : undefined,
   });
+
+  const watchedPrice = watch('price');
+  const watchedMrp = watch('mrp');
+  const previewDiscount =
+    watchedMrp && watchedPrice && watchedMrp > watchedPrice
+      ? Math.round(((watchedMrp - watchedPrice) / watchedMrp) * 100)
+      : 0;
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -75,8 +96,9 @@ export function ProductForm({ product, categories }: ProductFormProps) {
 
       const newImages = await Promise.all(uploadPromises);
       setImages([...images, ...newImages]);
+      showToast('Images uploaded!', { type: 'success' });
     } catch (error: any) {
-      alert('Failed to upload images: ' + error.message);
+      showToast('Failed to upload images: ' + error.message, { type: 'error' });
     } finally {
       setUploading(false);
     }
@@ -88,48 +110,59 @@ export function ProductForm({ product, categories }: ProductFormProps) {
 
   const onSubmit = async (data: ProductFormData) => {
     if (images.length === 0) {
-      alert('Please upload at least one image');
+      showToast('Please upload at least one image', { type: 'error' });
       return;
     }
 
     setLoading(true);
 
     try {
+      const payload = {
+        title: data.title,
+        description: data.description,
+        price: data.price,
+        mrp: data.mrp && Number.isFinite(data.mrp) ? data.mrp : null,
+        stock: data.stock,
+        category_id: data.category_id,
+        images,
+      };
+
       if (product) {
-        const result = await updateProduct(product.id, {
-          ...data,
-          images,
-        });
+        const result = await updateProduct(product.id, payload);
         if (result.success) {
+          showToast('Product updated!', { type: 'success' });
           router.push('/admin/products');
+          router.refresh();
         } else {
-          alert(result.error || 'Failed to update product');
+          showToast(result.error || 'Failed to update product', { type: 'error' });
         }
       } else {
-        const result = await createProduct({
-          ...data,
-          images,
-        });
+        const result = await createProduct(payload);
         if (result.success) {
+          showToast('Product created!', { type: 'success' });
           router.push('/admin/products');
+          router.refresh();
         } else {
-          alert(result.error || 'Failed to create product');
+          showToast(result.error || 'Failed to create product', { type: 'error' });
         }
       }
     } catch (error: any) {
-      alert(error.message || 'An error occurred');
+      showToast(error.message || 'An error occurred', { type: 'error' });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="max-w-2xl space-y-6">
+    <form
+      onSubmit={handleSubmit(onSubmit)}
+      className="max-w-2xl bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm space-y-6"
+    >
       <div>
-        <label className="block text-sm font-medium mb-1">Title</label>
+        <label className="block text-sm font-medium mb-1 text-gray-900">Title</label>
         <input
           {...register('title')}
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
         />
         {errors.title && (
           <p className="text-red-500 text-sm mt-1">{errors.title.message}</p>
@@ -137,25 +170,27 @@ export function ProductForm({ product, categories }: ProductFormProps) {
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">Description</label>
+        <label className="block text-sm font-medium mb-1 text-gray-900">Description</label>
         <textarea
           {...register('description')}
           rows={4}
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
         />
         {errors.description && (
           <p className="text-red-500 text-sm mt-1">{errors.description.message}</p>
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
-          <label className="block text-sm font-medium mb-1">Price (₹)</label>
+          <label className="block text-sm font-medium mb-1 text-gray-900">
+            Selling Price (₹)
+          </label>
           <input
             {...register('price', { valueAsNumber: true })}
             type="number"
             step="0.01"
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
           />
           {errors.price && (
             <p className="text-red-500 text-sm mt-1">{errors.price.message}</p>
@@ -163,11 +198,32 @@ export function ProductForm({ product, categories }: ProductFormProps) {
         </div>
 
         <div>
-          <label className="block text-sm font-medium mb-1">Stock</label>
+          <label className="block text-sm font-medium mb-1 text-gray-900">
+            MRP (₹, optional)
+          </label>
+          <input
+            {...register('mrp', { valueAsNumber: true })}
+            type="number"
+            step="0.01"
+            placeholder="e.g. 299"
+            className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
+          />
+          {errors.mrp && (
+            <p className="text-red-500 text-sm mt-1">{errors.mrp.message}</p>
+          )}
+          {previewDiscount > 0 && (
+            <p className="text-emerald-700 text-xs font-semibold mt-1">
+              Discount: {previewDiscount}% OFF
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium mb-1 text-gray-900">Stock</label>
           <input
             {...register('stock', { valueAsNumber: true })}
             type="number"
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
           />
           {errors.stock && (
             <p className="text-red-500 text-sm mt-1">{errors.stock.message}</p>
@@ -176,10 +232,10 @@ export function ProductForm({ product, categories }: ProductFormProps) {
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">Category</label>
+        <label className="block text-sm font-medium mb-1 text-gray-900">Category</label>
         <select
           {...register('category_id')}
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
         >
           <option value="">Select a category</option>
           {categories.map((category) => (
@@ -194,28 +250,30 @@ export function ProductForm({ product, categories }: ProductFormProps) {
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">Images</label>
+        <label className="block text-sm font-medium mb-1 text-gray-900">Images</label>
         <input
           type="file"
           multiple
           accept="image/*"
           onChange={handleImageUpload}
           disabled={uploading}
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
         />
         {uploading && <p className="text-sm text-gray-600 mt-1">Uploading...</p>}
         <div className="grid grid-cols-4 gap-4 mt-4">
           {images.map((image, index) => (
-            <div key={index} className="relative">
-              <img
+            <div key={index} className="relative h-24 w-full">
+              <Image
                 src={image}
                 alt={`Product ${index + 1}`}
-                className="w-full h-24 object-cover rounded-lg"
+                fill
+                unoptimized
+                className="object-cover rounded-xl border border-gray-200"
               />
               <button
                 type="button"
                 onClick={() => removeImage(index)}
-                className="absolute top-1 right-1 bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs"
+                className="absolute top-1 right-1 bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs z-10"
               >
                 ×
               </button>
@@ -228,14 +286,14 @@ export function ProductForm({ product, categories }: ProductFormProps) {
         <button
           type="submit"
           disabled={loading}
-          className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
+          className="bg-indigo-900 text-white px-6 py-2.5 rounded-xl font-semibold hover:bg-indigo-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition"
         >
           {loading ? 'Saving...' : product ? 'Update Product' : 'Create Product'}
         </button>
         <button
           type="button"
           onClick={() => router.back()}
-          className="bg-gray-200 text-gray-800 px-6 py-2 rounded-lg hover:bg-gray-300"
+          className="bg-gray-200 text-gray-800 px-6 py-2.5 rounded-xl font-semibold hover:bg-gray-300 transition"
         >
           Cancel
         </button>
@@ -243,4 +301,3 @@ export function ProductForm({ product, categories }: ProductFormProps) {
     </form>
   );
 }
-

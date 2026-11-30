@@ -1,29 +1,44 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { updateOrderStatus } from '@/lib/actions/orders';
+import { OrderStatus } from '@/lib/types/database';
 import { useRouter } from 'next/navigation';
+import { useAppAuth } from '@/components/Providers';
 
 type OrderStatusSelectProps = {
   orderId: string;
-  currentStatus: 'pending' | 'shipped' | 'delivered';
+  currentStatus: OrderStatus;
 };
 
 export function OrderStatusSelect({ orderId, currentStatus }: OrderStatusSelectProps) {
   const router = useRouter();
-  const [status, setStatus] = useState(currentStatus);
+  const { showToast } = useAppAuth();
+  const [status, setStatus] = useState<OrderStatus>(currentStatus);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    setStatus(currentStatus);
+  }, [currentStatus]);
+
   const handleChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const newStatus = e.target.value as 'pending' | 'shipped' | 'delivered';
+    const newStatus = e.target.value as OrderStatus;
+    if (
+      newStatus === 'cancelled' &&
+      !confirm('Cancel this order and restore product stock?')
+    ) {
+      return;
+    }
+
     setStatus(newStatus);
     setLoading(true);
 
     const result = await updateOrderStatus(orderId, newStatus);
     if (!result.success) {
-      alert(result.error || 'Failed to update status');
+      showToast(result.error || 'Failed to update status', { type: 'error' });
       setStatus(currentStatus);
     } else {
+      showToast(`Order marked as ${newStatus}`, { type: 'success' });
       router.refresh();
     }
     setLoading(false);
@@ -33,19 +48,21 @@ export function OrderStatusSelect({ orderId, currentStatus }: OrderStatusSelectP
     <select
       value={status}
       onChange={handleChange}
-      disabled={loading}
-      className={`px-3 py-1 rounded-full text-xs font-medium border-0 ${
+      disabled={loading || status === 'cancelled'}
+      className={`px-3 py-1 rounded-full text-xs font-semibold border border-gray-200 ${
         status === 'delivered'
-          ? 'bg-green-100 text-green-800'
+          ? 'bg-emerald-100 text-emerald-800'
           : status === 'shipped'
-          ? 'bg-blue-100 text-blue-800'
-          : 'bg-yellow-100 text-yellow-800'
+          ? 'bg-indigo-100 text-indigo-800'
+          : status === 'cancelled'
+          ? 'bg-red-100 text-red-800 cursor-not-allowed'
+          : 'bg-amber-100 text-amber-800'
       }`}
     >
       <option value="pending">Pending</option>
       <option value="shipped">Shipped</option>
       <option value="delivered">Delivered</option>
+      <option value="cancelled">Cancelled</option>
     </select>
   );
 }
-

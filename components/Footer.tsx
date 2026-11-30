@@ -1,40 +1,92 @@
+import Link from 'next/link';
+import Image from 'next/image';
+import { Mail, Phone, MapPin, Clock } from 'lucide-react';
+
 export function Footer() {
   return (
-    <footer className="bg-gray-800 text-white mt-auto">
-      <div className="container mx-auto px-4 py-8">
+    <footer className="bg-slate-900 text-slate-200 mt-auto border-t border-slate-800">
+      <div className="container mx-auto px-4 py-10">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           <div>
-            <h3 className="text-xl font-bold mb-4">Shubhdeep Marketplace</h3>
-            <p className="text-gray-400">
-              Your trusted source for quality stationery products.
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="relative h-9 w-9 rounded-lg overflow-hidden bg-white p-0.5 flex-shrink-0">
+                <Image
+                  src="/logo.jpg"
+                  alt="Shubhdeep Marketplace"
+                  fill
+                  className="object-contain"
+                />
+              </div>
+              <h3 className="text-lg font-bold text-white">Shubhdeep Marketplace</h3>
+            </div>
+            <p className="text-slate-400 text-sm leading-relaxed">
+              Your trusted Indian destination for quality notebooks, fine writing instruments,
+              art supplies, and office essentials.
             </p>
           </div>
+
           <div>
-            <h4 className="text-lg font-semibold mb-4">Quick Links</h4>
-            <ul className="space-y-2 text-gray-400">
+            <h4 className="text-sm font-semibold uppercase tracking-wider text-amber-400 mb-3">
+              Quick Links
+            </h4>
+            <ul className="space-y-2 text-sm text-slate-300">
               <li>
-                <a href="/category/all" className="hover:text-white">
+                <Link href="/category/all" className="hover:text-white transition">
                   All Products
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/orders" className="hover:text-white">
+                <Link href="/orders" className="hover:text-white transition">
                   My Orders
-                </a>
+                </Link>
+              </li>
+              <li>
+                <Link href="/cart" className="hover:text-white transition">
+                  Shopping Cart
+                </Link>
+              </li>
+              <li>
+                <Link href="/contact" className="hover:text-white transition">
+                  Contact Us
+                </Link>
+              </li>
+              <li>
+                <Link href="/admin/login" className="text-slate-400 hover:text-white transition">
+                  Admin Portal
+                </Link>
               </li>
             </ul>
           </div>
+
           <div>
-            <h4 className="text-lg font-semibold mb-4">Contact</h4>
-            <p className="text-gray-400">Email: support@shubhdeep.com</p>
-            <p className="text-gray-400">Phone: +91 1234567890</p>
+            <h4 className="text-sm font-semibold uppercase tracking-wider text-amber-400 mb-3">
+              Contact Details
+            </h4>
+            <ul className="space-y-2.5 text-sm text-slate-300">
+              <li className="flex items-center gap-2">
+                <Mail className="h-4 w-4 text-amber-400 flex-shrink-0" />
+                <span>support@shubhdeepmarketplace.com</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Phone className="h-4 w-4 text-amber-400 flex-shrink-0" />
+                <span>+91 98765 43210</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <MapPin className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <span>42 Stationery Plaza, Commercial Street, Bengaluru - 560001</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-amber-400 flex-shrink-0" />
+                <span>Mon–Sat: 9:30 AM – 7:30 PM IST</span>
+              </li>
+            </ul>
           </div>
         </div>
-        <div className="border-t border-gray-700 mt-8 pt-8 text-center text-gray-400">
-          <p>&copy; 2024 Shubhdeep Marketplace. All rights reserved.</p>
+
+        <div className="border-t border-slate-800 mt-8 pt-6 text-center text-xs text-slate-400">
+          <p>&copy; {new Date().getFullYear()} Shubhdeep Marketplace. All rights reserved.</p>
         </div>
       </div>
     </footer>
   );
 }
-

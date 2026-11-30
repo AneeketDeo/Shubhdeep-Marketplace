@@ -7,9 +7,10 @@ import { z } from 'zod';
 import Link from 'next/link';
 import { useCartStore } from '@/lib/store/cart';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import { createOrder } from '@/lib/actions/orders';
+import { useAppAuth } from '@/components/Providers';
 import Script from 'next/script';
+import { Lock } from 'lucide-react';
 
 const addressSchema = z.object({
   full_name: z.string().min(1, 'Full name is required'),
@@ -22,12 +23,19 @@ const addressSchema = z.object({
 
 type AddressFormData = z.infer<typeof addressSchema>;
 
+type RazorpayResponse = {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+};
+
 export default function CheckoutPage() {
-  const { items, getTotal, clearCart } = useCartStore();
+  const { items, getTotal, getMrpTotal, clearCart } = useCartStore();
+  const { user, authLoading, showToast } = useAppAuth();
   const router = useRouter();
+  const [mounted, setMounted] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
   const [loading, setLoading] = useState(false);
-  const [user, setUser] = useState<any>(null);
   const [razorpayEnabled, setRazorpayEnabled] = useState(true);
 
   const {
@@ -41,115 +49,120 @@ export default function CheckoutPage() {
   });
 
   useEffect(() => {
-    const supabase = createClient();
-    supabase.auth.getUser().then(({ data }) => {
-      setUser(data.user);
-    });
+    setMounted(true);
   }, []);
 
-  // Load Razorpay enabled flag from admin settings API
   useEffect(() => {
-    let mounted = true;
+    let isMounted = true;
     fetch('/api/admin/settings')
       .then((r) => r.json())
       .then((data) => {
-        if (!mounted) return;
+        if (!isMounted) return;
         const val = typeof data.enabled === 'boolean' ? data.enabled : true;
         setRazorpayEnabled(val);
         if (!val) setPaymentMethod('cod');
       })
-      .catch(() => {
-        /* ignore, keep default enabled */
-      });
+      .catch(() => {});
 
     return () => {
-      mounted = false;
+      isMounted = false;
     };
   }, []);
 
-  // Prefill the address form from localStorage if available
   useEffect(() => {
     try {
       const saved = localStorage.getItem('shippingAddress');
       if (saved) {
         const parsed = JSON.parse(saved);
-        // ensure parsed matches the shape we expect
         reset(parsed);
       }
-    } catch (e) {
+    } catch {
       // ignore JSON parse errors
     }
-  }, [reset]);
 
-  // Persist address to localStorage as the user types
-  const watchedValues = watch();
-  useEffect(() => {
-    try {
-      // Avoid writing undefined/empty objects
-      if (watchedValues && Object.keys(watchedValues).length > 0) {
-        localStorage.setItem('shippingAddress', JSON.stringify(watchedValues));
+    const subscription = watch((values) => {
+      try {
+        if (values && Object.values(values).some(Boolean)) {
+          localStorage.setItem('shippingAddress', JSON.stringify(values));
+        }
+      } catch {
+        // ignore storage errors
       }
-    } catch (e) {
-      // ignore storage errors
-    }
-  }, [watchedValues]);
+    });
 
-  const handleRazorpayPayment = async (orderId: string) => {
+    return () => subscription.unsubscribe();
+  }, [reset, watch]);
+
+  const handleRazorpayPayment = async (
+    orderId: string,
+    address: AddressFormData
+  ): Promise<RazorpayResponse> => {
     return new Promise((resolve, reject) => {
+      const RazorpayCtor = (window as any).Razorpay;
+      if (!RazorpayCtor) {
+        reject(new Error('Razorpay payment SDK is still loading. Please try again.'));
+        return;
+      }
+
       const options = {
         key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID!,
-        amount: getTotal() * 100, // Amount in paise
+        amount: Math.round(getTotal() * 100),
         currency: 'INR',
         name: 'Shubhdeep Marketplace',
         description: 'Order Payment',
         order_id: orderId,
-        handler: function (response: any) {
+        handler: function (response: RazorpayResponse) {
           resolve(response);
         },
+        modal: {
+          ondismiss: function () {
+            reject(new Error('Payment was cancelled'));
+          },
+        },
         prefill: {
-          name: '',
+          name: address.full_name,
           email: user?.email || '',
-          contact: '',
+          contact: address.phone,
         },
         theme: {
-          color: '#2563eb',
+          color: '#1e3a8a',
         },
       };
 
-      const razorpay = new (window as any).Razorpay(options);
+      const razorpay = new RazorpayCtor(options);
       razorpay.on('payment.failed', function (response: any) {
-        reject(new Error(response.error.description));
+        reject(new Error(response?.error?.description || 'Payment failed'));
       });
       razorpay.open();
     });
   };
 
   const onSubmit = async (data: AddressFormData) => {
-    // Save address snapshot to localStorage
     try {
       localStorage.setItem('shippingAddress', JSON.stringify(data));
-    } catch (e) {
+    } catch {
       // ignore storage errors
     }
+
+    if (!user) {
+      showToast('Please sign in to place an order', { type: 'info' });
+      router.push('/auth/login?redirect=/checkout');
+      return;
+    }
+
     if (items.length === 0) {
-      alert('Your cart is empty');
+      showToast('Your cart is empty', { type: 'error' });
       return;
     }
 
     setLoading(true);
 
     try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      const userId = user?.id || 'guest-' + Date.now();
-
       let razorpayOrderId: string | undefined;
+      let razorpayPaymentId: string | undefined;
+      let razorpaySignature: string | undefined;
 
       if (paymentMethod === 'razorpay') {
-        // Create Razorpay order
         const response = await fetch('/api/razorpay/create-order', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -157,17 +170,16 @@ export default function CheckoutPage() {
         });
 
         const razorpayData = await response.json();
-        if (!razorpayData.orderId) {
-          throw new Error('Failed to create Razorpay order');
+        if (!response.ok || !razorpayData.orderId) {
+          throw new Error(razorpayData.error || 'Failed to create Razorpay order');
         }
 
-        razorpayOrderId = razorpayData.orderId;
-
-        // Handle Razorpay payment
-  await handleRazorpayPayment(razorpayOrderId!);
+        const paymentResult = await handleRazorpayPayment(razorpayData.orderId, data);
+        razorpayOrderId = paymentResult.razorpay_order_id;
+        razorpayPaymentId = paymentResult.razorpay_payment_id;
+        razorpaySignature = paymentResult.razorpay_signature;
       }
 
-      // Create order in database
       const orderItems = items.map((item) => ({
         productId: item.id,
         quantity: item.quantity,
@@ -175,11 +187,12 @@ export default function CheckoutPage() {
       }));
 
       const result = await createOrder({
-        userId,
         items: orderItems,
         address: data,
         paymentMethod,
         razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature,
       });
 
       if (result.error) {
@@ -187,21 +200,51 @@ export default function CheckoutPage() {
       }
 
       clearCart();
+      showToast('Order placed successfully!', { type: 'success' });
       router.push(`/success?orderId=${result.orderId}`);
+      router.refresh();
     } catch (error: any) {
-      alert(error.message || 'Failed to place order');
+      showToast(error.message || 'Failed to place order', { type: 'error' });
     } finally {
       setLoading(false);
     }
   };
 
-  if (items.length === 0) {
+  if (!mounted || authLoading) {
     return (
       <div className="container mx-auto px-4 py-12 text-center">
+        <p className="text-lg">Loading checkout...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="container mx-auto px-4 py-14 max-w-lg text-center">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-8 shadow-sm space-y-4">
+          <Lock className="h-12 w-12 text-indigo-800 mx-auto" />
+          <h1 className="text-2xl font-bold">Sign In to Checkout</h1>
+          <p className="text-gray-600 text-sm">
+            Please sign in before placing your order so you can track and manage your delivery.
+          </p>
+          <Link
+            href="/auth/login?redirect=/checkout"
+            className="inline-block bg-indigo-900 text-white px-6 py-3 rounded-xl font-semibold hover:bg-indigo-800 transition"
+          >
+            Sign In to Continue
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <div className="container mx-auto px-4 py-14 text-center">
         <h1 className="text-3xl font-bold mb-4">Your Cart is Empty</h1>
         <Link
           href="/category/all"
-          className="inline-block bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700"
+          className="inline-block bg-indigo-900 text-white px-6 py-3 rounded-xl font-semibold hover:bg-indigo-800 transition"
         >
           Continue Shopping
         </Link>
@@ -209,20 +252,26 @@ export default function CheckoutPage() {
     );
   }
 
+  const total = getTotal();
+  const mrpTotal = getMrpTotal();
+  const savings = Math.max(0, mrpTotal - total);
+
   return (
     <>
       <Script src="https://checkout.razorpay.com/v1/checkout.js" />
       <div className="container mx-auto px-4 py-8">
         <h1 className="text-3xl font-bold mb-8">Checkout</h1>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <div>
-            <h2 className="text-2xl font-semibold mb-4">Delivery Address</h2>
+          <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm">
+            <h2 className="text-2xl font-semibold mb-5 text-gray-900">Delivery Address</h2>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1">Full Name</label>
+                <label className="block text-sm font-medium mb-1 text-gray-900">
+                  Full Name
+                </label>
                 <input
                   {...register('full_name')}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
                 />
                 {errors.full_name && (
                   <p className="text-red-500 text-sm mt-1">{errors.full_name.message}</p>
@@ -230,11 +279,11 @@ export default function CheckoutPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">Phone</label>
+                <label className="block text-sm font-medium mb-1 text-gray-900">Phone</label>
                 <input
                   {...register('phone')}
                   type="tel"
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
                 />
                 {errors.phone && (
                   <p className="text-red-500 text-sm mt-1">{errors.phone.message}</p>
@@ -242,11 +291,11 @@ export default function CheckoutPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">Address</label>
+                <label className="block text-sm font-medium mb-1 text-gray-900">Address</label>
                 <textarea
                   {...register('address_line')}
                   rows={3}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
                 />
                 {errors.address_line && (
                   <p className="text-red-500 text-sm mt-1">{errors.address_line.message}</p>
@@ -255,10 +304,10 @@ export default function CheckoutPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">City</label>
+                  <label className="block text-sm font-medium mb-1 text-gray-900">City</label>
                   <input
                     {...register('city')}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
                   />
                   {errors.city && (
                     <p className="text-red-500 text-sm mt-1">{errors.city.message}</p>
@@ -266,10 +315,10 @@ export default function CheckoutPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1">State</label>
+                  <label className="block text-sm font-medium mb-1 text-gray-900">State</label>
                   <input
                     {...register('state')}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
                   />
                   {errors.state && (
                     <p className="text-red-500 text-sm mt-1">{errors.state.message}</p>
@@ -278,21 +327,21 @@ export default function CheckoutPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">Pincode</label>
+                <label className="block text-sm font-medium mb-1 text-gray-900">Pincode</label>
                 <input
                   {...register('pincode')}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
                 />
                 {errors.pincode && (
                   <p className="text-red-500 text-sm mt-1">{errors.pincode.message}</p>
                 )}
               </div>
 
-              <div className="mt-6">
-                <h3 className="text-lg font-semibold mb-4">Payment Method</h3>
-                <div className="space-y-2">
+              <div className="mt-6 pt-2 border-t border-gray-200">
+                <h3 className="text-lg font-semibold mb-3 text-gray-900">Payment Method</h3>
+                <div className="space-y-2.5">
                   {razorpayEnabled && (
-                    <label className="flex items-center gap-2 cursor-pointer">
+                    <label className="flex items-center gap-2.5 cursor-pointer text-gray-900">
                       <input
                         type="radio"
                         value="razorpay"
@@ -304,7 +353,7 @@ export default function CheckoutPage() {
                     </label>
                   )}
 
-                  <label className="flex items-center gap-2 cursor-pointer">
+                  <label className="flex items-center gap-2.5 cursor-pointer text-gray-900">
                     <input
                       type="radio"
                       value="cod"
@@ -320,29 +369,37 @@ export default function CheckoutPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
+                className="w-full bg-indigo-900 text-white py-3.5 rounded-xl font-semibold hover:bg-indigo-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition"
               >
-                {loading ? 'Processing...' : 'Place Order'}
+                {loading ? 'Processing...' : `Place Order (₹${total.toFixed(2)})`}
               </button>
             </form>
           </div>
 
           <div>
             <h2 className="text-2xl font-semibold mb-4">Order Summary</h2>
-            <div className="bg-white border border-gray-200 rounded-lg p-6">
-              <div className="space-y-2 mb-4">
+            <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm">
+              <div className="space-y-3 mb-4">
                 {items.map((item) => (
-                  <div key={item.id} className="flex justify-between">
+                  <div key={item.id} className="flex justify-between text-sm text-gray-900">
                     <span>
-                      {item.title} x {item.quantity}
+                      {item.title} × {item.quantity}
                     </span>
-                    <span>₹{(item.price * item.quantity).toFixed(2)}</span>
+                    <span className="font-medium">
+                      ₹{(item.price * item.quantity).toFixed(2)}
+                    </span>
                   </div>
                 ))}
               </div>
-              <div className="border-t pt-4 flex justify-between font-bold text-lg">
+              {savings > 0 && (
+                <div className="border-t pt-3 flex justify-between text-sm text-emerald-700 font-medium">
+                  <span>MRP Discount Savings</span>
+                  <span>- ₹{savings.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="border-t mt-3 pt-4 flex justify-between font-bold text-lg text-gray-900">
                 <span>Total</span>
-                <span>₹{getTotal().toFixed(2)}</span>
+                <span className="text-indigo-900">₹{total.toFixed(2)}</span>
               </div>
             </div>
           </div>
@@ -351,4 +408,3 @@ export default function CheckoutPage() {
     </>
   );
 }
-

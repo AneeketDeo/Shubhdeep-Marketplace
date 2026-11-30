@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { isAdminEmail } from '@/lib/actions/auth';
 
 export async function GET() {
   try {
@@ -12,26 +13,24 @@ export async function GET() {
       .single();
 
     if (error && error.code !== 'PGRST116') {
-      // PGRST116 -> no rows (depending on Supabase version)
       return NextResponse.json({ enabled: true });
     }
 
     if (!data) return NextResponse.json({ enabled: true });
 
-    // value may be stored as JSON or string
     let enabled = true;
     try {
       if (typeof data.value === 'string') {
         enabled = JSON.parse(data.value).enabled;
-      } else if (typeof data.value === 'object') {
-        enabled = !!data.value.enabled;
+      } else if (typeof data.value === 'object' && data.value !== null) {
+        enabled = !!(data.value as { enabled?: boolean }).enabled;
       }
-    } catch (e) {
+    } catch {
       enabled = String(data.value) === 'true';
     }
 
     return NextResponse.json({ enabled });
-  } catch (e) {
+  } catch {
     return NextResponse.json({ enabled: true });
   }
 }
@@ -41,18 +40,16 @@ export async function POST(req: Request) {
     const body = await req.json();
     const enabled = !!body.enabled;
 
-    // verify the requester is the configured admin
     try {
       const serverSupabase = await createServerClient();
       const {
         data: { user },
       } = await serverSupabase.auth.getUser();
 
-      const adminEmail = process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL;
-      if (!user || user.email !== adminEmail) {
+      if (!user || !(await isAdminEmail(user.email))) {
         return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
       }
-    } catch (e) {
+    } catch {
       return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
     }
 

@@ -1,23 +1,39 @@
 import { requireAuth } from '@/lib/actions/auth';
 import { getUserOrders } from '@/lib/actions/orders';
+import { CancelOrderButton } from '@/components/CancelOrderButton';
 import Link from 'next/link';
 import { Package } from 'lucide-react';
+
+export const dynamic = 'force-dynamic';
+
+function getStatusBadge(status: string) {
+  switch (status) {
+    case 'delivered':
+      return 'bg-emerald-100 text-emerald-800';
+    case 'shipped':
+      return 'bg-indigo-100 text-indigo-800';
+    case 'cancelled':
+      return 'bg-red-100 text-red-800';
+    default:
+      return 'bg-amber-100 text-amber-800';
+  }
+}
 
 export default async function OrdersPage() {
   const user = await requireAuth();
   const orders = await getUserOrders(user.id);
 
   return (
-    <div className="container mx-auto px-4 py-8">
+    <div className="container mx-auto px-4 py-8 max-w-4xl">
       <h1 className="text-3xl font-bold mb-8">My Orders</h1>
 
       {orders.length === 0 ? (
-        <div className="text-center py-12">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl text-center py-12 px-4">
           <Package className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-          <p className="text-gray-800 text-lg mb-4">You haven't placed any orders yet.</p>
+          <p className="text-gray-800 text-lg mb-4">You haven&apos;t placed any orders yet.</p>
           <Link
             href="/category/all"
-            className="inline-block bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700"
+            className="inline-block bg-indigo-900 text-white px-6 py-3 rounded-xl font-semibold hover:bg-indigo-800"
           >
             Start Shopping
           </Link>
@@ -25,28 +41,28 @@ export default async function OrdersPage() {
       ) : (
         <div className="space-y-4">
           {orders.map((order) => (
-            <Link
+            <div
               key={order.id}
-              href={`/orders/${order.id}`}
-              className="block bg-white border border-gray-200 rounded-lg p-6 hover:shadow-lg transition"
+              className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 hover:shadow-md transition"
             >
-              <div className="flex justify-between items-start">
+              <div className="flex flex-wrap justify-between items-start gap-4">
                 <div>
-                  <div className="flex items-center gap-4 mb-2">
-                    <span className="font-semibold text-gray-900">Order #{order.id.slice(0, 8)}</span>
+                  <div className="flex items-center gap-3 mb-2">
+                    <Link
+                      href={`/orders/${order.id}`}
+                      className="font-bold text-lg text-gray-900 hover:text-indigo-800"
+                    >
+                      Order #{order.id.slice(0, 8)}
+                    </Link>
                     <span
-                      className={`px-3 py-1 rounded-full text-sm font-medium ${
-                        order.status === 'delivered'
-                          ? 'bg-green-100 text-green-800'
-                          : order.status === 'shipped'
-                          ? 'bg-blue-100 text-blue-800'
-                          : 'bg-yellow-100 text-yellow-800'
-                      }`}
+                      className={`px-3 py-1 rounded-full text-xs font-semibold ${getStatusBadge(
+                        order.status
+                      )}`}
                     >
                       {order.status.toUpperCase()}
                     </span>
                   </div>
-                  <p className="text-gray-800 text-sm">
+                  <p className="text-gray-700 text-sm">
                     Placed on{' '}
                     {new Date(order.created_at).toLocaleDateString('en-IN', {
                       year: 'numeric',
@@ -55,25 +71,35 @@ export default async function OrdersPage() {
                     })}
                   </p>
                   {order.order_items && (
-                    <p className="text-gray-800 text-sm mt-1">
+                    <p className="text-gray-600 text-sm mt-1">
                       {order.order_items.length} item(s)
                     </p>
                   )}
                 </div>
-                <div className="text-right">
-                  <p className="text-2xl font-bold text-blue-600">
+
+                <div className="text-right space-y-2">
+                  <p className="text-2xl font-bold text-indigo-900">
                     ₹{order.total_amount.toFixed(2)}
                   </p>
-                  <p className="text-sm text-gray-800 mt-1">
-                    {order.payment_status.toUpperCase()}
+                  <p className="text-xs font-medium text-gray-600">
+                    Payment: {order.payment_status.toUpperCase()}
                   </p>
                 </div>
               </div>
-            </Link>
+
+              <div className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
+                <Link
+                  href={`/orders/${order.id}`}
+                  className="text-sm font-semibold text-indigo-700 hover:underline"
+                >
+                  View Order Details &rarr;
+                </Link>
+                {order.status === 'pending' && <CancelOrderButton orderId={order.id} compact />}
+              </div>
+            </div>
           ))}
         </div>
       )}
     </div>
   );
 }
-

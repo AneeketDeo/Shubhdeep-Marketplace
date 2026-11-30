@@ -1,27 +1,37 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { useAppAuth } from '@/components/Providers';
 import Link from 'next/link';
 
-const signupSchema = z.object({
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-  confirmPassword: z.string(),
-}).refine((data) => data.password === data.confirmPassword, {
-  message: "Passwords don't match",
-  path: ['confirmPassword'],
-});
+const signupSchema = z
+  .object({
+    email: z.string().email('Invalid email address'),
+    password: z.string().min(6, 'Password must be at least 6 characters'),
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords don't match",
+    path: ['confirmPassword'],
+  });
 
 type SignupFormData = z.infer<typeof signupSchema>;
 
-export default function SignupPage() {
+function SignupForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectParam = searchParams.get('redirect');
+  const safeRedirect =
+    redirectParam && redirectParam.startsWith('/') ? redirectParam : '/';
+
+  const { refreshUser, showToast } = useAppAuth();
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
 
   const {
@@ -35,10 +45,11 @@ export default function SignupPage() {
   const onSubmit = async (data: SignupFormData) => {
     setLoading(true);
     setError('');
+    setInfo('');
 
     try {
       const supabase = createClient();
-      const { error: signUpError } = await supabase.auth.signUp({
+      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
         email: data.email,
         password: data.password,
       });
@@ -48,7 +59,16 @@ export default function SignupPage() {
         return;
       }
 
-      router.push('/');
+      if (!signUpData.session) {
+        setInfo(
+          'Account created! Please check your email to verify your account, then sign in.'
+        );
+        return;
+      }
+
+      await refreshUser();
+      showToast('Account created & signed in!', { type: 'success' });
+      router.push(safeRedirect);
       router.refresh();
     } catch (err: any) {
       setError(err.message || 'Failed to sign up');
@@ -58,13 +78,22 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="bg-white p-8 rounded-lg shadow-md w-full max-w-md">
-        <h1 className="text-3xl font-bold mb-6 text-center text-gray-900">Sign Up</h1>
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
+      <div className="bg-white text-gray-900 p-8 rounded-2xl border border-gray-200 shadow-lg w-full max-w-md">
+        <h1 className="text-3xl font-bold mb-2 text-center text-gray-900">Create Account</h1>
+        <p className="text-sm text-gray-600 text-center mb-6">
+          Join Shubhdeep Marketplace to shop stationery and track deliveries.
+        </p>
+
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           {error && (
-            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
+            <div className="bg-red-50 border border-red-300 text-red-700 px-4 py-3 rounded-xl text-sm">
               {error}
+            </div>
+          )}
+          {info && (
+            <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-xl text-sm">
+              {info}
             </div>
           )}
           <div>
@@ -72,7 +101,8 @@ export default function SignupPage() {
             <input
               {...register('email')}
               type="email"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              placeholder="you@example.com"
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
             />
             {errors.email && (
               <p className="text-red-500 text-sm mt-1">{errors.email.message}</p>
@@ -83,18 +113,22 @@ export default function SignupPage() {
             <input
               {...register('password')}
               type="password"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              placeholder="At least 6 characters"
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
             />
             {errors.password && (
               <p className="text-red-500 text-sm mt-1">{errors.password.message}</p>
             )}
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 text-gray-900">Confirm Password</label>
+            <label className="block text-sm font-medium mb-1 text-gray-900">
+              Confirm Password
+            </label>
             <input
               {...register('confirmPassword')}
               type="password"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              placeholder="Re-enter password"
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
             />
             {errors.confirmPassword && (
               <p className="text-red-500 text-sm mt-1">{errors.confirmPassword.message}</p>
@@ -103,13 +137,20 @@ export default function SignupPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
+            className="w-full bg-indigo-900 text-white py-3 rounded-xl font-semibold hover:bg-indigo-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition"
           >
             {loading ? 'Signing up...' : 'Sign Up'}
           </button>
-          <p className="text-center text-sm text-gray-900">
+          <p className="text-center text-sm text-gray-700">
             Already have an account?{' '}
-            <Link href="/auth/login" className="text-blue-600 hover:text-blue-700">
+            <Link
+              href={
+                redirectParam
+                  ? `/auth/login?redirect=${encodeURIComponent(safeRedirect)}`
+                  : '/auth/login'
+              }
+              className="text-indigo-700 font-semibold hover:underline"
+            >
               Sign in
             </Link>
           </p>
@@ -119,3 +160,16 @@ export default function SignupPage() {
   );
 }
 
+export default function SignupPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[80vh] flex items-center justify-center">
+          <p>Loading...</p>
+        </div>
+      }
+    >
+      <SignupForm />
+    </Suspense>
+  );
+}

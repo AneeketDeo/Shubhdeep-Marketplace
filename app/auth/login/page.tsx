@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { useAppAuth } from '@/components/Providers';
 import Link from 'next/link';
 
 const loginSchema = z.object({
@@ -15,8 +16,14 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectParam = searchParams.get('redirect');
+  const safeRedirect =
+    redirectParam && redirectParam.startsWith('/') ? redirectParam : '/';
+
+  const { refreshUser, showToast } = useAppAuth();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -44,7 +51,9 @@ export default function LoginPage() {
         return;
       }
 
-      router.push('/');
+      await refreshUser();
+      showToast('Signed in successfully', { type: 'success' });
+      router.push(safeRedirect);
       router.refresh();
     } catch (err: any) {
       setError(err.message || 'Failed to sign in');
@@ -54,12 +63,22 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="bg-white p-8 rounded-lg shadow-md w-full max-w-md">
-        <h1 className="text-3xl font-bold mb-6 text-center text-gray-900">Sign In</h1>
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
+      <div className="bg-white text-gray-900 p-8 rounded-2xl border border-gray-200 shadow-lg w-full max-w-md">
+        <h1 className="text-3xl font-bold mb-2 text-center text-gray-900">Sign In</h1>
+        <p className="text-sm text-gray-600 text-center mb-6">
+          Sign in to add items to your cart and track your orders.
+        </p>
+
+        {redirectParam && (
+          <div className="mb-4 bg-indigo-50 border border-indigo-200 text-indigo-900 px-4 py-3 rounded-xl text-sm">
+            Please sign in to continue.
+          </div>
+        )}
+
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           {error && (
-            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
+            <div className="bg-red-50 border border-red-300 text-red-700 px-4 py-3 rounded-xl text-sm">
               {error}
             </div>
           )}
@@ -68,7 +87,8 @@ export default function LoginPage() {
             <input
               {...register('email')}
               type="email"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              placeholder="you@example.com"
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
             />
             {errors.email && (
               <p className="text-red-500 text-sm mt-1">{errors.email.message}</p>
@@ -79,7 +99,8 @@ export default function LoginPage() {
             <input
               {...register('password')}
               type="password"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              placeholder="••••••••"
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
             />
             {errors.password && (
               <p className="text-red-500 text-sm mt-1">{errors.password.message}</p>
@@ -88,13 +109,20 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
+            className="w-full bg-indigo-900 text-white py-3 rounded-xl font-semibold hover:bg-indigo-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition"
           >
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
-          <p className="text-center text-sm text-gray-900">
-            Don't have an account?{' '}
-            <Link href="/auth/signup" className="text-blue-600 hover:text-blue-700">
+          <p className="text-center text-sm text-gray-700">
+            Don&apos;t have an account?{' '}
+            <Link
+              href={
+                redirectParam
+                  ? `/auth/signup?redirect=${encodeURIComponent(safeRedirect)}`
+                  : '/auth/signup'
+              }
+              className="text-indigo-700 font-semibold hover:underline"
+            >
               Sign up
             </Link>
           </p>
@@ -104,3 +132,16 @@ export default function LoginPage() {
   );
 }
 
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[80vh] flex items-center justify-center">
+          <p>Loading...</p>
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
+  );
+}

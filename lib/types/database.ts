@@ -9,6 +9,7 @@ export type Product = {
   title: string;
   description: string;
   price: number;
+  mrp?: number | null;
   stock: number;
   category_id: string;
   images: string[];
@@ -27,7 +28,7 @@ export type Address = {
   pincode: string;
 };
 
-export type OrderStatus = 'pending' | 'shipped' | 'delivered';
+export type OrderStatus = 'pending' | 'shipped' | 'delivered' | 'cancelled';
 export type PaymentStatus = 'paid' | 'cod';
 
 export type Order = {
@@ -50,4 +51,3 @@ export type OrderItem = {
   price: number;
   product?: Product;
 };
-

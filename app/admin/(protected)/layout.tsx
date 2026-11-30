@@ -1,7 +1,9 @@
 import { AdminSidebar } from '@/components/AdminSidebar';
 import { requireAdmin } from '@/lib/actions/auth';
 
-export default async function AdminLayout({
+export const dynamic = 'force-dynamic';
+
+export default async function ProtectedAdminLayout({
   children,
 }: {
   children: React.ReactNode;
@@ -15,4 +17,3 @@ export default async function AdminLayout({
     </div>
   );
 }
-

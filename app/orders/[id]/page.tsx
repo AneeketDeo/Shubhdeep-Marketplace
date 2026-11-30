@@ -1,5 +1,6 @@
 import { requireAuth } from '@/lib/actions/auth';
 import { getOrderById } from '@/lib/actions/orders';
+import { CancelOrderButton } from '@/components/CancelOrderButton';
 import { notFound } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -20,28 +21,32 @@ export default async function OrderDetailPage({ params }: PageProps) {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'delivered':
-        return 'bg-green-100 text-green-800';
+        return 'bg-emerald-100 text-emerald-800';
       case 'shipped':
-        return 'bg-blue-100 text-blue-800';
+        return 'bg-indigo-100 text-indigo-800';
+      case 'cancelled':
+        return 'bg-red-100 text-red-800';
       default:
-        return 'bg-yellow-100 text-yellow-800';
+        return 'bg-amber-100 text-amber-800';
     }
   };
 
   return (
-    <div className="container mx-auto px-4 py-8">
+    <div className="container mx-auto px-4 py-8 max-w-4xl">
       <Link
         href="/orders"
-        className="text-blue-600 hover:text-blue-700 mb-4 inline-block"
+        className="text-indigo-700 dark:text-amber-400 hover:underline mb-4 inline-block font-medium"
       >
         ← Back to Orders
       </Link>
 
-      <div className="bg-white border border-gray-200 rounded-lg p-6 mb-6">
-        <div className="flex justify-between items-start mb-6">
+      <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 mb-6 shadow-sm">
+        <div className="flex flex-wrap justify-between items-start gap-4 mb-6">
           <div>
-            <h1 className="text-2xl font-bold mb-2">Order #{order.id.slice(0, 8)}</h1>
-            <p className="text-gray-800">
+            <h1 className="text-2xl font-bold mb-2 text-gray-900">
+              Order #{order.id.slice(0, 8)}
+            </h1>
+            <p className="text-gray-700 text-sm">
               Placed on{' '}
               {new Date(order.created_at).toLocaleDateString('en-IN', {
                 year: 'numeric',
@@ -52,17 +57,22 @@ export default async function OrderDetailPage({ params }: PageProps) {
               })}
             </p>
           </div>
-          <div className="text-right">
+          <div className="text-right space-y-2">
             <span
-              className={`px-4 py-2 rounded-full text-sm font-medium ${getStatusColor(
+              className={`inline-block px-4 py-1.5 rounded-full text-xs font-semibold ${getStatusColor(
                 order.status
               )}`}
             >
               {order.status.toUpperCase()}
             </span>
-            <p className="text-sm text-gray-800 mt-2">
+            <p className="text-sm text-gray-700">
               Payment: {order.payment_status.toUpperCase()}
             </p>
+            {order.status === 'pending' && (
+              <div>
+                <CancelOrderButton orderId={order.id} />
+              </div>
+            )}
           </div>
         </div>
 
@@ -78,9 +88,9 @@ export default async function OrderDetailPage({ params }: PageProps) {
                 >
                   {item.product && (
                     <>
-                      <div className="relative h-20 w-20 bg-gray-100 rounded-lg overflow-hidden flex-shrink-0">
+                      <div className="relative h-20 w-20 bg-gray-100 rounded-xl overflow-hidden flex-shrink-0">
                         <Image
-                          src={item.product.images?.[0] || 'https://via.placeholder.com/200x200?text=No+Image'}
+                          src={item.product.images?.[0] || '/placeholder-product.svg'}
                           alt={item.product.title}
                           fill
                           className="object-cover"
@@ -88,12 +98,12 @@ export default async function OrderDetailPage({ params }: PageProps) {
                       </div>
                       <div className="flex-grow">
                         <h3 className="font-semibold text-gray-900">{item.product.title}</h3>
-                        <p className="text-gray-800 text-sm">
+                        <p className="text-gray-700 text-sm">
                           Quantity: {item.quantity} × ₹{item.price.toFixed(2)}
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="font-bold">
+                        <p className="font-bold text-gray-900">
                           ₹{(item.price * item.quantity).toFixed(2)}
                         </p>
                       </div>
@@ -109,9 +119,9 @@ export default async function OrderDetailPage({ params }: PageProps) {
         {order.address && (
           <div className="mb-6">
             <h2 className="text-xl font-semibold mb-4 text-gray-900">Delivery Address</h2>
-            <div className="bg-gray-50 rounded-lg p-4">
-              <p className="text-gray-900">
-                {order.address.full_name}
+            <div className="bg-gray-50 rounded-xl p-4">
+              <p className="text-gray-900 text-sm leading-relaxed">
+                <strong>{order.address.full_name}</strong>
                 <br />
                 {order.address.address_line}
                 <br />
@@ -126,8 +136,8 @@ export default async function OrderDetailPage({ params }: PageProps) {
         {/* Order Summary */}
         <div className="border-t pt-4">
           <div className="flex justify-between items-center">
-            <span className="text-lg font-semibold">Total Amount</span>
-            <span className="text-2xl font-bold text-blue-600">
+            <span className="text-lg font-semibold text-gray-900">Total Amount</span>
+            <span className="text-2xl font-bold text-indigo-900">
               ₹{order.total_amount.toFixed(2)}
             </span>
           </div>
@@ -135,57 +145,64 @@ export default async function OrderDetailPage({ params }: PageProps) {
       </div>
 
       {/* Status Timeline */}
-      <div className="bg-white border border-gray-200 rounded-lg p-6">
+      <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm">
         <h2 className="text-xl font-semibold mb-4 text-gray-900">Order Status</h2>
-        <div className="space-y-4">
-          <div className="flex items-center gap-4">
-            <div
-              className={`h-3 w-3 rounded-full ${
-                order.status !== 'pending' ? 'bg-green-500' : 'bg-gray-300'
-              }`}
-            />
+        {order.status === 'cancelled' ? (
+          <div className="flex items-center gap-3 text-red-700 bg-red-50 border border-red-200 rounded-xl p-4">
+            <div className="h-3 w-3 rounded-full bg-red-600" />
             <div>
-              <p className="font-semibold text-gray-900">Order Placed</p>
-              <p className="text-sm text-gray-800">
-                {new Date(order.created_at).toLocaleDateString()}
+              <p className="font-semibold">Order Cancelled</p>
+              <p className="text-sm text-red-600">
+                This order has been cancelled and product stock has been restored.
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-4">
-            <div
-              className={`h-3 w-3 rounded-full ${
-                order.status === 'shipped' || order.status === 'delivered'
-                  ? 'bg-green-500'
-                  : 'bg-gray-300'
-              }`}
-            />
-            <div>
-              <p className="font-semibold text-gray-900">Shipped</p>
-              {order.status === 'shipped' || order.status === 'delivered' ? (
-                <p className="text-sm text-gray-800">Your order has been shipped</p>
-              ) : (
-                <p className="text-sm text-gray-600">Pending</p>
-              )}
+        ) : (
+          <div className="space-y-4">
+            <div className="flex items-center gap-4">
+              <div className="h-3 w-3 rounded-full bg-emerald-500" />
+              <div>
+                <p className="font-semibold text-gray-900">Order Placed</p>
+                <p className="text-sm text-gray-700">
+                  {new Date(order.created_at).toLocaleDateString()}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-4">
+              <div
+                className={`h-3 w-3 rounded-full ${
+                  order.status === 'shipped' || order.status === 'delivered'
+                    ? 'bg-emerald-500'
+                    : 'bg-gray-300'
+                }`}
+              />
+              <div>
+                <p className="font-semibold text-gray-900">Shipped</p>
+                {order.status === 'shipped' || order.status === 'delivered' ? (
+                  <p className="text-sm text-gray-700">Your order has been shipped</p>
+                ) : (
+                  <p className="text-sm text-gray-500">Pending</p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-4">
+              <div
+                className={`h-3 w-3 rounded-full ${
+                  order.status === 'delivered' ? 'bg-emerald-500' : 'bg-gray-300'
+                }`}
+              />
+              <div>
+                <p className="font-semibold text-gray-900">Delivered</p>
+                {order.status === 'delivered' ? (
+                  <p className="text-sm text-gray-700">Your order has been delivered</p>
+                ) : (
+                  <p className="text-sm text-gray-500">Pending</p>
+                )}
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-4">
-            <div
-              className={`h-3 w-3 rounded-full ${
-                order.status === 'delivered' ? 'bg-green-500' : 'bg-gray-300'
-              }`}
-            />
-            <div>
-              <p className="font-semibold text-gray-900">Delivered</p>
-              {order.status === 'delivered' ? (
-                <p className="text-sm text-gray-800">Your order has been delivered</p>
-              ) : (
-                <p className="text-sm text-gray-600">Pending</p>
-              )}
-            </div>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );
 }
-

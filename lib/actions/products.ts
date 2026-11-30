@@ -1,7 +1,20 @@
 import { createClient } from '@/lib/supabase/server';
 import { Product, Category } from '@/lib/types/database';
 
+function hasPublicSupabaseEnv() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
+}
+
+export function getDiscountPercentage(price: number, mrp?: number | null): number {
+  if (!mrp || mrp <= price || mrp <= 0) return 0;
+  return Math.round(((mrp - price) / mrp) * 100);
+}
+
 export async function getCategories(): Promise<Category[]> {
+  if (!hasPublicSupabaseEnv()) return [];
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('categories')
@@ -16,23 +29,45 @@ export async function getCategories(): Promise<Category[]> {
   return data || [];
 }
 
+export type ProductSortBy = 'newest' | 'price_asc' | 'price_desc' | 'discount_desc';
+
 export async function getProducts(filters?: {
   categoryId?: string;
   search?: string;
-  sortBy?: 'price_asc' | 'price_desc';
+  sortBy?: ProductSortBy;
+  minPrice?: number;
+  maxPrice?: number;
+  inStockOnly?: boolean;
+  discountOnly?: boolean;
+  includeOutOfStock?: boolean;
 }): Promise<Product[]> {
+  if (!hasPublicSupabaseEnv()) return [];
   const supabase = await createClient();
   let query = supabase
     .from('products')
-    .select('*, category:categories(*)')
-    .gt('stock', 0);
+    .select('*, category:categories(*)');
+
+  if (!filters?.includeOutOfStock || filters?.inStockOnly) {
+    query = query.gt('stock', 0);
+  }
 
   if (filters?.categoryId && filters.categoryId !== 'all') {
     query = query.eq('category_id', filters.categoryId);
   }
 
   if (filters?.search) {
-    query = query.ilike('title', `%${filters.search}%`);
+    const term = filters.search.trim();
+    if (term) {
+      query = query.or(`title.ilike.%${term}%,description.ilike.%${term}%`);
+    }
+  }
+
+  if (filters?.minPrice !== undefined && Number.isFinite(filters.minPrice)) {
+    query = query.gte('price', filters.minPrice);
+  }
+
+  if (filters?.maxPrice !== undefined && Number.isFinite(filters.maxPrice)) {
+    query = query.lte('price', filters.maxPrice);
   }
 
   if (filters?.sortBy === 'price_asc') {
@@ -50,10 +85,24 @@ export async function getProducts(filters?: {
     return [];
   }
 
-  return data || [];
+  let results = data || [];
+
+  if (filters?.discountOnly) {
+    results = results.filter((p) => p.mrp && p.mrp > p.price);
+  }
+
+  if (filters?.sortBy === 'discount_desc') {
+    results = [...results].sort(
+      (a, b) =>
+        getDiscountPercentage(b.price, b.mrp) - getDiscountPercentage(a.price, a.mrp)
+    );
+  }
+
+  return results;
 }
 
 export async function getProductById(id: string): Promise<Product | null> {
+  if (!hasPublicSupabaseEnv()) return null;
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('products')
@@ -70,6 +119,7 @@ export async function getProductById(id: string): Promise<Product | null> {
 }
 
 export async function getFeaturedProducts(): Promise<Product[]> {
+  if (!hasPublicSupabaseEnv()) return [];
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('products')
@@ -90,6 +140,7 @@ export async function getRelatedProducts(
   productId: string,
   categoryId: string
 ): Promise<Product[]> {
+  if (!hasPublicSupabaseEnv()) return [];
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('products')
@@ -106,4 +157,3 @@ export async function getRelatedProducts(
 
   return data || [];
 }
-

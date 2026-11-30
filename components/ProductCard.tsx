@@ -2,69 +2,149 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
+import { useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { Product } from '@/lib/types/database';
 import { useCartStore } from '@/lib/store/cart';
-import { ShoppingCart } from 'lucide-react';
+import { useAppAuth } from '@/components/Providers';
+import { ShoppingCart, Check } from 'lucide-react';
 
 type ProductCardProps = {
   product: Product;
 };
 
 export function ProductCard({ product }: ProductCardProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { user, showToast } = useAppAuth();
   const addItem = useCartStore((state) => state.addItem);
-  const imageUrl = product.images?.[0] || 'https://via.placeholder.com/300x300?text=No+Image';
+  const inCartQty = useCartStore(
+    (state) => state.items.find((i) => i.id === product.id)?.quantity || 0
+  );
+  const [added, setAdded] = useState(false);
+
+  const imageUrl = product.images?.[0] || '/placeholder-product.svg';
+  const hasDiscount = Boolean(product.mrp && product.mrp > product.price);
+  const discountPct = hasDiscount
+    ? Math.round(((product.mrp! - product.price) / product.mrp!) * 100)
+    : 0;
+  const remainingStock = Math.max(0, product.stock - inCartQty);
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
-    addItem({
+    e.stopPropagation();
+
+    if (!user) {
+      showToast('Please sign in to add items to your cart', { type: 'info' });
+      router.push(`/auth/login?redirect=${encodeURIComponent(pathname || '/')}`);
+      return;
+    }
+
+    const res = addItem({
       id: product.id,
       title: product.title,
       price: product.price,
+      mrp: product.mrp,
       image: imageUrl,
       stock: product.stock,
     });
+
+    if (!res.ok) {
+      showToast(res.reason || 'Cannot add more of this item', { type: 'error' });
+      return;
+    }
+
+    setAdded(true);
+    showToast(`Added "${product.title}" to cart`, {
+      type: 'success',
+      actionHref: '/cart',
+      actionLabel: 'View Cart',
+    });
+    router.refresh();
+    setTimeout(() => setAdded(false), 1500);
   };
 
   return (
-    <Link href={`/product/${product.id}`}>
-      <div className="bg-white border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition">
-        <div className="relative h-48 w-full bg-gray-100">
+    <Link href={`/product/${product.id}`} className="group block h-full">
+      <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-xl hover:border-indigo-200 transition-all duration-200 flex flex-col h-full">
+        <div className="relative h-52 w-full bg-slate-100 overflow-hidden">
           <Image
             src={imageUrl}
             alt={product.title}
             fill
-            className="object-cover"
-            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+            className="object-cover group-hover:scale-105 transition-transform duration-300"
+            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
           />
+          {hasDiscount && (
+            <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-bold px-2.5 py-1 rounded-full shadow-sm">
+              {discountPct}% OFF
+            </span>
+          )}
+          {product.stock > 0 && product.stock <= 5 && (
+            <span className="absolute top-3 right-3 bg-amber-100 text-amber-900 text-[11px] font-semibold px-2 py-0.5 rounded-full">
+              Only {product.stock} left
+            </span>
+          )}
         </div>
-        <div className="p-4">
-          <h3 className="font-semibold text-lg mb-2 line-clamp-2 text-gray-900">
+
+        <div className="p-4 flex flex-col flex-1">
+          {product.category?.name && (
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 mb-1">
+              {product.category.name}
+            </span>
+          )}
+          <h3 className="font-semibold text-base mb-1.5 line-clamp-2 text-gray-900 group-hover:text-indigo-800 transition">
             {product.title}
           </h3>
-          <p className="text-gray-800 text-sm mb-3 line-clamp-2">
+          <p className="text-gray-600 text-xs mb-4 line-clamp-2 flex-1">
             {product.description}
           </p>
-          <div className="flex items-center justify-between">
-            <span className="text-2xl font-bold text-blue-600">
-              ₹{product.price.toFixed(2)}
-            </span>
+
+          <div className="mt-auto space-y-2.5">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-xl font-bold text-indigo-900">
+                ₹{product.price.toFixed(2)}
+              </span>
+              {hasDiscount && (
+                <span className="text-sm text-gray-400 line-through">
+                  ₹{product.mrp!.toFixed(2)}
+                </span>
+              )}
+            </div>
+
             <button
+              type="button"
               onClick={handleAddToCart}
-              disabled={product.stock === 0}
-              className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center gap-2"
+              disabled={product.stock === 0 || remainingStock === 0}
+              className={`w-full px-3 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition ${
+                added
+                  ? 'bg-emerald-600 text-white'
+                  : product.stock === 0 || remainingStock === 0
+                  ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
+                  : 'bg-indigo-900 text-white hover:bg-indigo-800 active:scale-[0.98]'
+              }`}
             >
-              <ShoppingCart className="h-4 w-4" />
-              {product.stock === 0 ? 'Out of Stock' : 'Add to Cart'}
+              {added ? (
+                <>
+                  <Check className="h-4 w-4" />
+                  <span>Added to Cart!</span>
+                </>
+              ) : (
+                <>
+                  <ShoppingCart className="h-4 w-4" />
+                  <span>
+                    {product.stock === 0
+                      ? 'Out of Stock'
+                      : remainingStock === 0
+                      ? 'Max Stock in Cart'
+                      : 'Add to Cart'}
+                  </span>
+                </>
+              )}
             </button>
           </div>
-          {product.stock > 0 && (
-            <p className="text-sm text-gray-700 mt-2">
-              {product.stock} in stock
-            </p>
-          )}
         </div>
       </div>
     </Link>
   );
 }
-

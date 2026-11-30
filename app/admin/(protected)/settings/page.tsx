@@ -1,8 +1,12 @@
-"use client";
+'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAppAuth } from '@/components/Providers';
 
 export default function AdminSettingsPage() {
+  const router = useRouter();
+  const { showToast } = useAppAuth();
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -31,32 +35,44 @@ export default function AdminSettingsPage() {
         body: JSON.stringify({ enabled: !enabled }),
       });
       const data = await res.json();
-      if (data.ok) setEnabled(!!data.enabled);
+      if (data.ok) {
+        setEnabled(!!data.enabled);
+        showToast(`Razorpay ${data.enabled ? 'enabled' : 'disabled'}`, {
+          type: 'success',
+        });
+        router.refresh();
+      } else {
+        showToast(data.error || 'Failed to update settings', { type: 'error' });
+      }
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <h1 className="text-2xl font-semibold mb-4">Settings</h1>
-      <div className="bg-white border border-gray-200 rounded-lg p-6 max-w-lg">
-        <div className="flex items-center justify-between">
+    <div className="p-8">
+      <h1 className="text-3xl font-bold mb-6">Settings</h1>
+      <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 max-w-lg shadow-sm">
+        <div className="flex items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-medium text-gray-900">Razorpay (Online Payment)</h2>
-            <p className="text-sm text-gray-800">Enable or disable Razorpay checkout option for customers.</p>
+            <h2 className="text-lg font-semibold text-gray-900">
+              Razorpay (Online Payment)
+            </h2>
+            <p className="text-sm text-gray-600 mt-1">
+              Enable or disable Razorpay checkout option for customers.
+            </p>
           </div>
           <div>
             {loading ? (
-              <span className="text-gray-900">Loading…</span>
+              <span className="text-gray-900 text-sm">Loading…</span>
             ) : (
-              <label className="inline-flex items-center">
+              <label className="inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
                   checked={enabled}
                   onChange={toggle}
                   disabled={saving}
-                  className="form-checkbox h-5 w-5 text-blue-600"
+                  className="h-5 w-5 text-indigo-700 rounded"
                 />
               </label>
             )}

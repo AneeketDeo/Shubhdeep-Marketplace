@@ -1,11 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Upload, X, CheckCircle, AlertCircle } from 'lucide-react';
+import { Upload, X, CheckCircle, AlertCircle, Download } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { utils, writeFile } from 'xlsx';
+import { useAppAuth } from '@/components/Providers';
 
 export function BulkUploadProducts() {
   const router = useRouter();
+  const { showToast } = useAppAuth();
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<{
@@ -18,6 +21,31 @@ export function BulkUploadProducts() {
   } | null>(null);
   const [showModal, setShowModal] = useState(false);
 
+  const handleDownloadTemplate = () => {
+    const sampleRows = [
+      {
+        title: 'Classic Ruled Notebook A5',
+        description: '200 pages 80 GSM ruled hardcover notebook',
+        price: 149,
+        mrp: 199,
+        stock: 50,
+        category: 'Notebooks',
+      },
+      {
+        title: 'Blue Gel Pen Pack (10 pcs)',
+        description: 'Smooth 0.5mm quick-dry gel pens',
+        price: 99,
+        mrp: 120,
+        stock: 100,
+        category: 'Pens & Pencils',
+      },
+    ];
+    const worksheet = utils.json_to_sheet(sampleRows);
+    const workbook = utils.book_new();
+    utils.book_append_sheet(workbook, worksheet, 'Products');
+    writeFile(workbook, 'shubhdeep-bulk-products-template.xlsx');
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
     if (selectedFile) {
@@ -28,7 +56,7 @@ export function BulkUploadProducts() {
 
   const handleUpload = async () => {
     if (!file) {
-      alert('Please select a file');
+      showToast('Please select an Excel file', { type: 'error' });
       return;
     }
 
@@ -54,10 +82,8 @@ export function BulkUploadProducts() {
           failed: data.failed,
           validationErrors: data.validationErrors,
         });
-        // Refresh the page after 2 seconds to show new products
-        setTimeout(() => {
-          router.refresh();
-        }, 2000);
+        showToast(data.message || 'Bulk upload completed!', { type: 'success' });
+        router.refresh();
       } else {
         setResult({
           success: false,
@@ -86,19 +112,21 @@ export function BulkUploadProducts() {
   return (
     <>
       <button
+        type="button"
         onClick={() => setShowModal(true)}
-        className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2"
+        className="bg-emerald-600 text-white px-4 py-2 rounded-xl font-semibold hover:bg-emerald-700 flex items-center gap-2 transition"
       >
         <Upload className="h-5 w-5" />
         Bulk Upload Products
       </button>
 
       {showModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white text-gray-900 rounded-2xl p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-xl">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-2xl font-bold">Bulk Upload Products</h2>
+              <h2 className="text-2xl font-bold text-gray-900">Bulk Upload Products</h2>
               <button
+                type="button"
                 onClick={reset}
                 className="text-gray-500 hover:text-gray-700"
               >
@@ -107,8 +135,22 @@ export function BulkUploadProducts() {
             </div>
 
             <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50 border border-indigo-100 rounded-xl p-3">
+                <span className="text-xs text-indigo-900 font-medium">
+                  Need the exact column format? Download the sample Excel template.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDownloadTemplate}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-900 text-white text-xs font-semibold hover:bg-indigo-800 transition"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download Template (.xlsx)
+                </button>
+              </div>
+
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label className="block text-sm font-medium mb-2 text-gray-900">
                   Excel File (.xlsx or .xls)
                 </label>
                 <input
@@ -116,22 +158,22 @@ export function BulkUploadProducts() {
                   accept=".xlsx,.xls"
                   onChange={handleFileChange}
                   disabled={uploading}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="w-full px-4 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-gray-900 bg-white"
                 />
-                <p className="text-sm text-gray-500 mt-2">
-                  Required columns: title, description, price, stock, category (name or ID)
+                <p className="text-xs text-gray-600 mt-2">
+                  Required columns: <strong>title, description, price, stock, category</strong> (name or ID). Optional: <strong>mrp</strong>.
                 </p>
-                <p className="text-sm text-gray-500">
-                  Note: Product images are excluded and can be added later
+                <p className="text-xs text-gray-500">
+                  Note: Product images are excluded and can be added later via Edit Product.
                 </p>
               </div>
 
               {file && (
-                <div className="bg-gray-50 p-3 rounded-lg">
+                <div className="bg-gray-50 p-3 rounded-xl text-gray-900 border border-gray-200">
                   <p className="text-sm">
                     <strong>Selected file:</strong> {file.name}
                   </p>
-                  <p className="text-sm text-gray-600">
+                  <p className="text-xs text-gray-600">
                     Size: {(file.size / 1024).toFixed(2)} KB
                   </p>
                 </div>
@@ -139,22 +181,22 @@ export function BulkUploadProducts() {
 
               {result && (
                 <div
-                  className={`p-4 rounded-lg ${
+                  className={`p-4 rounded-xl ${
                     result.success
-                      ? 'bg-green-50 border border-green-200'
+                      ? 'bg-emerald-50 border border-emerald-200'
                       : 'bg-red-50 border border-red-200'
                   }`}
                 >
                   <div className="flex items-start gap-3">
                     {result.success ? (
-                      <CheckCircle className="h-5 w-5 text-green-600 mt-0.5" />
+                      <CheckCircle className="h-5 w-5 text-emerald-600 mt-0.5" />
                     ) : (
                       <AlertCircle className="h-5 w-5 text-red-600 mt-0.5" />
                     )}
                     <div className="flex-1">
                       <p
                         className={`font-medium ${
-                          result.success ? 'text-green-800' : 'text-red-800'
+                          result.success ? 'text-emerald-800' : 'text-red-800'
                         }`}
                       >
                         {result.success
@@ -162,17 +204,17 @@ export function BulkUploadProducts() {
                           : result.error || 'Upload failed'}
                       </p>
                       {result.created !== undefined && (
-                        <p className="text-sm text-gray-600 mt-1">
+                        <p className="text-sm text-gray-700 mt-1">
                           Created: {result.created} | Failed: {result.failed || 0}
                         </p>
                       )}
                       {result.validationErrors &&
                         result.validationErrors.length > 0 && (
                           <div className="mt-3">
-                            <p className="text-sm font-medium text-gray-700 mb-2">
+                            <p className="text-sm font-medium text-gray-800 mb-2">
                               Validation Errors:
                             </p>
-                            <ul className="text-sm text-gray-600 space-y-1 max-h-40 overflow-y-auto">
+                            <ul className="text-xs text-gray-700 space-y-1 max-h-40 overflow-y-auto">
                               {result.validationErrors.map((error, index) => (
                                 <li key={index} className="list-disc list-inside">
                                   {error}
@@ -188,16 +230,18 @@ export function BulkUploadProducts() {
 
               <div className="flex gap-4">
                 <button
+                  type="button"
                   onClick={handleUpload}
                   disabled={!file || uploading}
-                  className="bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed flex-1"
+                  className="bg-emerald-600 text-white px-6 py-2.5 rounded-xl font-semibold hover:bg-emerald-700 disabled:bg-gray-400 disabled:cursor-not-allowed flex-1 transition"
                 >
                   {uploading ? 'Uploading...' : 'Upload Products'}
                 </button>
                 <button
+                  type="button"
                   onClick={reset}
                   disabled={uploading}
-                  className="bg-gray-200 text-gray-800 px-6 py-2 rounded-lg hover:bg-gray-300 disabled:bg-gray-100"
+                  className="bg-gray-200 text-gray-800 px-6 py-2.5 rounded-xl font-semibold hover:bg-gray-300 disabled:bg-gray-100 transition"
                 >
                   {result?.success ? 'Close' : 'Cancel'}
                 </button>
@@ -209,4 +253,3 @@ export function BulkUploadProducts() {
     </>
   );
 }
-
