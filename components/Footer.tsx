@@ -54,6 +54,11 @@ export function Footer() {
                   Contact Us
                 </Link>
               </li>
+              <li>
+                <Link href="/security" className="hover:text-white transition">
+                  Trust &amp; Security
+                </Link>
+              </li>
             </ul>
           </div>
 

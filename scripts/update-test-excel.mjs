@@ -246,6 +246,30 @@ const CASE_METADATA = {
     steps: 'POST inquiry to /api/contact',
     expected: 'Dispatches email via Resend API and returns deliveredViaEmail=true',
   },
+  'configures HSTS, nosniff, X-Frame-Options, Referrer-Policy, and Permissions-Policy headers': {
+    side: 'Both',
+    module: 'Security Headers',
+    type: 'Unit',
+    preconditions: 'next.config.js headers() configured',
+    steps: 'Inspect headers() output for /:path*',
+    expected: 'All 5 security headers present on every route',
+  },
+  'publishes valid RFC 9116 /.well-known/security.txt with store contact email': {
+    side: 'Both',
+    module: 'Vulnerability Disclosure',
+    type: 'Unit',
+    preconditions: 'public/.well-known/security.txt exists',
+    steps: 'Read security.txt fields',
+    expected: 'Contains Contact, Expires, and Policy pointing to /security',
+  },
+  'does not expose server-only secret env vars in client components': {
+    side: 'Both',
+    module: 'Access Controls & Secrets',
+    type: 'Integration',
+    preconditions: 'Client components under app/ and components/',
+    steps: 'Scan all "use client" files for service-role/Razorpay/Resend secrets',
+    expected: 'Zero server-only secret references in client components',
+  },
 };
 
 const userRows = [];

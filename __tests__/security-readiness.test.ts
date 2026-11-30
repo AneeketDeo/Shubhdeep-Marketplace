@@ -1,0 +1,60 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextConfig = require('../next.config.js');
+
+describe('Production Readiness — Security Headers, security.txt & Secret Hygiene', () => {
+  it('configures HSTS, nosniff, X-Frame-Options, Referrer-Policy, and Permissions-Policy headers', async () => {
+    expect(typeof nextConfig.headers).toBe('function');
+    const headerRules = await nextConfig.headers();
+    expect(Array.isArray(headerRules)).toBe(true);
+    expect(headerRules[0].source).toBe('/:path*');
+
+    const keys = headerRules[0].headers.map((h: { key: string }) => h.key);
+    expect(keys).toContain('Strict-Transport-Security');
+    expect(keys).toContain('X-Content-Type-Options');
+    expect(keys).toContain('X-Frame-Options');
+    expect(keys).toContain('Referrer-Policy');
+    expect(keys).toContain('Permissions-Policy');
+  });
+
+  it('publishes valid RFC 9116 /.well-known/security.txt with store contact email', () => {
+    const secTxtPath = path.join(process.cwd(), 'public', '.well-known', 'security.txt');
+    expect(fs.existsSync(secTxtPath)).toBe(true);
+    const content = fs.readFileSync(secTxtPath, 'utf8');
+    expect(content).toContain('Contact: mailto:shubhdeepenterprise@gmail.com');
+    expect(content).toContain('Expires:');
+    expect(content).toContain('Policy: /security#vulnerability-disclosure');
+  });
+
+  it('does not expose server-only secret env vars in client components', () => {
+    const clientDirs = ['components', 'app'].map((d) => path.join(process.cwd(), d));
+    const forbidden = ['SUPABASE_SERVICE_ROLE_KEY', 'RAZORPAY_KEY_SECRET', 'RESEND_API_KEY'];
+
+    function walk(dir: string): string[] {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      const files: string[] = [];
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) files.push(...walk(full));
+        else if (entry.name.endsWith('.tsx') || entry.name.endsWith('.ts')) files.push(full);
+      }
+      return files;
+    }
+
+    for (const rootDir of clientDirs) {
+      for (const file of walk(rootDir)) {
+        const src = fs.readFileSync(file, 'utf8');
+        const isClientComponent =
+          src.startsWith("'use client'") || src.startsWith('"use client"');
+        if (isClientComponent) {
+          for (const secret of forbidden) {
+            expect(src).not.toContain(secret);
+          }
+        }
+      }
+    }
+  });
+});
