@@ -183,11 +183,27 @@ export default function CheckoutPage() {
         }
 
         const paymentResult = await handleRazorpayPayment(
-          razorpayData.orderId,
+          razorpayData.order_id || razorpayData.orderId,
           data,
           razorpayData.keyId,
           razorpayData.amount
         );
+
+        const verifyResponse = await fetch('/api/razorpay/verify-payment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            razorpay_order_id: paymentResult.razorpay_order_id,
+            razorpay_payment_id: paymentResult.razorpay_payment_id,
+            razorpay_signature: paymentResult.razorpay_signature,
+          }),
+        });
+
+        const verifyData = await verifyResponse.json();
+        if (!verifyResponse.ok || !verifyData.verified) {
+          throw new Error(verifyData.error || 'Payment signature verification failed');
+        }
+
         razorpayOrderId = paymentResult.razorpay_order_id;
         razorpayPaymentId = paymentResult.razorpay_payment_id;
         razorpaySignature = paymentResult.razorpay_signature;

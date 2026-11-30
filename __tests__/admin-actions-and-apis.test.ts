@@ -72,6 +72,8 @@ import { getAllOrders, updateOrderStatus } from '@/lib/actions/orders';
 import { POST as bulkUploadPost } from '@/app/api/admin/products/bulk-upload/route';
 import { GET as settingsGet, POST as settingsPost } from '@/app/api/admin/settings/route';
 import { POST as razorpayCreateOrderPost } from '@/app/api/razorpay/create-order/route';
+import { POST as razorpayVerifyPaymentPost } from '@/app/api/razorpay/verify-payment/route';
+import crypto from 'crypto';
 
 describe('Admin Side — Auth Guards, CRUD, Bulk Upload, Settings & Orders', () => {
   beforeEach(() => {
@@ -240,13 +242,14 @@ describe('Admin Side — Auth Guards, CRUD, Bulk Upload, Settings & Orders', () 
     expect(await adminPost.json()).toEqual({ ok: true, enabled: true });
   });
 
-  it('validates amount and creates Razorpay order in integer paise', async () => {
+  it('validates amount (>= 100 paise) and creates Razorpay order in integer paise', async () => {
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_key';
     process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = 'rzp_test_key';
     process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret';
 
     const badReq = new NextRequest('http://localhost/api/razorpay/create-order', {
       method: 'POST',
-      body: JSON.stringify({ amount: -10 }),
+      body: JSON.stringify({ amount: 0.5 }), // 50 paise < 100 minimum
     });
     expect((await razorpayCreateOrderPost(badReq)).status).toBe(400);
 
@@ -261,10 +264,53 @@ describe('Admin Side — Auth Guards, CRUD, Bulk Upload, Settings & Orders', () 
       body: JSON.stringify({ amount: 19.99 }),
     });
     const goodRes = await razorpayCreateOrderPost(goodReq);
+    const json = await goodRes.json();
     expect(goodRes.status).toBe(200);
+    expect(json.order_id).toBe('order_rzp_1');
     expect(mockRazorpayCreate).toHaveBeenCalledWith(
       expect.objectContaining({ amount: 1999, currency: 'INR' })
     );
+  });
+
+  it('verifies Razorpay payment signature in /api/razorpay/verify-payment', async () => {
+    process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret';
+
+    const missingReq = new NextRequest('http://localhost/api/razorpay/verify-payment', {
+      method: 'POST',
+      body: JSON.stringify({ razorpay_order_id: 'order_1' }),
+    });
+    expect((await razorpayVerifyPaymentPost(missingReq)).status).toBe(400);
+
+    const mismatchReq = new NextRequest('http://localhost/api/razorpay/verify-payment', {
+      method: 'POST',
+      body: JSON.stringify({
+        razorpay_order_id: 'order_1',
+        razorpay_payment_id: 'pay_1',
+        razorpay_signature: 'invalid_sig',
+      }),
+    });
+    expect((await razorpayVerifyPaymentPost(mismatchReq)).status).toBe(400);
+
+    const validSig = crypto
+      .createHmac('sha256', 'rzp_test_secret')
+      .update('order_1|pay_1')
+      .digest('hex');
+
+    const validReq = new NextRequest('http://localhost/api/razorpay/verify-payment', {
+      method: 'POST',
+      body: JSON.stringify({
+        razorpay_order_id: 'order_1',
+        razorpay_payment_id: 'pay_1',
+        razorpay_signature: validSig,
+      }),
+    });
+    const validRes = await razorpayVerifyPaymentPost(validReq);
+    expect(validRes.status).toBe(200);
+    expect(await validRes.json()).toEqual({
+      verified: true,
+      orderId: 'order_1',
+      paymentId: 'pay_1',
+    });
   });
 
   it('fetches admin orders, updates status, and restores stock on admin cancellation', async () => {

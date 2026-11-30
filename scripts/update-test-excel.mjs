@@ -198,13 +198,21 @@ const CASE_METADATA = {
     steps: 'GET & POST /api/admin/settings',
     expected: '401 for non-admin; 200 and updates toggle for admin',
   },
-  'validates amount and creates Razorpay order in integer paise': {
+  'validates amount (>= 100 paise) and creates Razorpay order in integer paise': {
     side: 'Admin',
     module: 'Razorpay Order API',
     type: 'Integration',
     preconditions: 'Razorpay credentials configured',
-    steps: 'POST -10 then 19.99 to /api/razorpay/create-order',
-    expected: '400 for negative amount; 200 with 1999 paise for 19.99',
+    steps: 'POST 0.5 (50 paise) then 19.99 to /api/razorpay/create-order',
+    expected: '400 for <100 paise; 200 with 1999 paise and order_id for 19.99',
+  },
+  'verifies Razorpay payment signature in /api/razorpay/verify-payment': {
+    side: 'User',
+    module: 'Razorpay Verify API',
+    type: 'Integration',
+    preconditions: 'RAZORPAY_KEY_SECRET configured',
+    steps: 'POST missing fields, invalid sig, and valid HMAC-SHA256 sig',
+    expected: '400 for missing/mismatch; 200 verified=true on valid signature',
   },
   'fetches admin orders, updates status, and restores stock on admin cancellation': {
     side: 'Admin',

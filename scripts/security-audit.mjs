@@ -165,6 +165,21 @@ try {
       badRzp.status === 400 || badRzp.status === 500,
       `HTTP ${badRzp.status}`
     );
+
+    const badVerify = await fetch(`http://localhost:${PORT}/api/razorpay/verify-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        razorpay_order_id: 'order_123',
+        razorpay_payment_id: 'pay_123',
+        razorpay_signature: 'tampered',
+      }),
+    });
+    record(
+      'Payment Security: POST /api/razorpay/verify-payment rejects invalid signature',
+      badVerify.status === 400,
+      `HTTP ${badVerify.status}`
+    );
   }
 } finally {
   if (process.platform === 'win32') {

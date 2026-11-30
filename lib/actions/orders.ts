@@ -1,32 +1,11 @@
 'use server';
 
-import crypto from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { assertAdmin, getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
 import { Order, OrderStatus, Address } from '@/lib/types/database';
-
-function verifyRazorpaySignature(
-  orderId: string,
-  paymentId: string,
-  signature: string,
-  secret: string
-): boolean {
-  const expected = crypto
-    .createHmac('sha256', secret)
-    .update(`${orderId}|${paymentId}`)
-    .digest('hex');
-
-  const expectedBuf = Buffer.from(expected, 'utf8');
-  const signatureBuf = Buffer.from(signature, 'utf8');
-
-  if (expectedBuf.length !== signatureBuf.length) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(expectedBuf, signatureBuf);
-}
+import { verifyRazorpaySignature } from '@/lib/utils/razorpay';
 
 async function restoreOrderStock(
   adminSupabase: ReturnType<typeof createAdminClient>,
