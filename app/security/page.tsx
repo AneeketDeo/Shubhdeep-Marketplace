@@ -128,8 +128,9 @@ export default function SecurityPage() {
           </div>
           <ul className="space-y-3 text-sm text-gray-700">
             <li>
-              <strong className="text-gray-900">Database &amp; Auth:</strong> Stored in our
-              dedicated Supabase PostgreSQL project (`pyhxwlnytxpgbobhbrcn.supabase.co`).
+              <strong className="text-gray-900">Primary Region:</strong> Customer accounts,
+              addresses, and order records are stored and processed in{' '}
+              <strong>South Asia (Mumbai)</strong> via managed PostgreSQL infrastructure.
             </li>
             <li>
               <strong className="text-gray-900">Payment Processing:</strong> Handled in India

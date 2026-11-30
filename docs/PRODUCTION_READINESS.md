@@ -4,19 +4,20 @@ Last audited: 2026-11-30
 
 ## Security Checklist Status
 
-| Item | Status | Implemented in Website / Repo | User Action / External Dependency |
+| Item | Status | Implemented in Website / Repo | Notes / Next Step |
 | --- | --- | --- | --- |
-| **Certifications & compliance** | Partial (Provider-backed) | Published `/security` covering Razorpay PCI-DSS Level 1, Vercel/Supabase SOC 2 Type II & ISO 27001 infrastructure controls, and DPDP privacy alignment (with transparent note that no entity-level SOC 2/ISO/HIPAA audit is held). | Optional: Commission external SOC 2 / ISO 27001 audit if selling to enterprise procurement teams. |
-| **Data encryption** | Done | HTTPS/TLS 1.2+ enforced; added HSTS (`Strict-Transport-Security`), `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` in `next.config.js`; Supabase AES-256 at-rest + `bcrypt` password hashing; Razorpay `HMAC-SHA256` signature verification. | Ensure HTTPS-only custom domain in Vercel. |
-| **Data residency** | Done (Needs region confirmation) | Documented on `/security`: Supabase project (`pyhxwlnytxpgbobhbrcn.supabase.co`), Razorpay India (INR), and client-side-only PDF invoice generation. | Verify exact AWS region in **Supabase Dashboard → Project Settings → General** if you want the exact region label (e.g. Mumbai `ap-south-1`) added. |
-| **Access controls** | Done | Enforced Supabase Auth + RLS, `requireAdmin()` / `assertAdmin()` on `/admin/*`, `/api/admin/*`, and server actions; verified zero server secrets in client components (`__tests__/security-readiness.test.ts`). | Apply all RLS & constraint rules via `supabase/migration.sql` in Supabase SQL Editor. |
-| **Vulnerability disclosure** | Done | Published RFC 9116 `public/.well-known/security.txt` and responsible disclosure policy + email (`shubhdeepenterprise@gmail.com`) on `/security`. | Monitor `shubhdeepenterprise@gmail.com` for any incoming reports. |
-| **Incident history** | Done | Published transparent incident log on `/security` (`No disclosed customer data breaches or security incidents to date`). | Update `/security` if any future security incident occurs. |
-| **Penetration testing & audits** | Automated Done / 3rd-Party Pending | Automated security tests (`npm run test:report`, 30 tests), HTTP header verification, and `npm audit --omit=dev` performed; `/security` includes report-request workflow. | Optional: Commission an external VAPT audit; review `npm audit --omit=dev` advisories (`next`, `axios`, `ws`, `zod`, `xlsx` — note `xlsx` is strictly admin-only). |
+| **Certifications & compliance** | Partial (Provider-backed) | Published `/security` covering Razorpay PCI-DSS Level 1, Vercel/Supabase SOC 2 Type II & ISO 27001 infrastructure controls, and DPDP privacy alignment (transparently noting no entity-level SOC 2/ISO/HIPAA audit is held). | Optional: Commission an external audit if targeting enterprise procurement. |
+| **Data encryption** | Done | HTTPS/TLS 1.2+ enforced; added HSTS (`Strict-Transport-Security`), `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` in `next.config.js`; Supabase AES-256 at-rest + `bcrypt` password hashing; Razorpay `HMAC-SHA256` signature verification. | Verified live via `npm run security:audit`. |
+| **Data residency** | Done | Published on `/security`: **South Asia (Mumbai)** for managed PostgreSQL/Auth (internal project ID omitted for security hygiene), Razorpay India (INR), and client-side-only PDF invoices. | Confirmed by owner (`South Asia - Mumbai`). |
+| **Access controls** | Done | Enforced Supabase Auth + RLS, `requireAdmin()` / `assertAdmin()` on `/admin/*`, `/api/admin/*`, and server actions; verified zero server secrets in client bundles and `307`/`401` enforcement via `npm run security:audit`. | Run `supabase/migration.sql` in Supabase SQL Editor if not yet applied. |
+| **Vulnerability disclosure** | Done | Published RFC 9116 `public/.well-known/security.txt` and responsible disclosure policy + email (`shubhdeepenterprise@gmail.com`) on `/security`. | Verified HTTP `200` via `npm run security:audit`. |
+| **Incident history** | Done | Published transparent incident log on `/security` (`No disclosed customer data breaches or security incidents to date`). | Update `/security` if any future incident occurs. |
+| **Penetration testing & audits** | Automated Done / 3rd-Party Optional | Executed `npm run security:audit` (**16/16 checks passed**), `npm run test:report` (**30/30 tests passed**), and `npm audit fix` (patched `axios`, `ws`, `source-map-js`, `picomatch`, `minimatch`, `flatted`, `ajv`, `vitest`). `/security` includes report-request workflow. | Optional: Run free external scans (**Mozilla Observatory**, **SecurityHeaders.com**, **SSL Labs**, **GitHub Dependabot/CodeQL**) on your live URL; 5 remaining prod audit items are `next` (16.0.10 → 16.4.6), `zod` (v3 → v4), and admin-only `xlsx`. |
 
-## Operational Go-Live Checklist
+## Operational & Payment Go-Live Status
 
-- [ ] Run `supabase/migration.sql` in Supabase SQL Editor (`orders_status_check` `'cancelled'`, `products.mrp`, `settings`, `pg_trgm` index, `contact_messages`).
-- [ ] Switch Razorpay to **Live Mode** (`rzp_live_...` + matching secret) after KYC & UPI activation, and redeploy Vercel.
-- [ ] Optional: Set `RESEND_API_KEY` in `.env.local` / Vercel for automated server-side email delivery from `/contact`.
-- [ ] Review `npm audit --omit=dev` (11 advisories across `next`, `axios`, `ws`, `zod`, `xlsx` as of 2026-11-30) and schedule minor/major dependency upgrades when ready.
+- [x] **Security Headers & `security.txt`**: Active & verified (`16/16` checks passed).
+- [x] **Automated Unit, Integration & Security Suite**: `30/30` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [ ] **Razorpay Live Mode**: **In Test Mode (Live Website Under Review)** — Test Mode checkout & signature verification (`success@razorpay` / `4111 1111 1111 1111`) active while Razorpay reviews the submitted live site link. Switch to `rzp_live_...` keys & redeploy once approved.
+- [ ] **Supabase Migration (`supabase/migration.sql`)**: Ensure executed once in Supabase SQL Editor (`orders_status_check`, `products.mrp`, `settings`, `pg_trgm`, `contact_messages`).
+- [ ] **Contact Email Transport (`RESEND_API_KEY`)**: Optional — currently using strict validation + `mailto:` & WhatsApp fallback until `RESEND_API_KEY` is set.

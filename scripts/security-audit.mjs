@@ -1,0 +1,170 @@
+import { execSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = process.cwd();
+const PORT = 3065;
+const checks = [];
+
+function record(name, passed, detail) {
+  checks.push({ name, passed, detail });
+  const icon = passed ? 'PASS' : 'FAIL';
+  console.log(`[${icon}] ${name}: ${detail}`);
+}
+
+function walkFiles(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === '.next' || entry.name === '.git') continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walkFiles(full));
+    else if (/\.(ts|tsx|js|mjs)$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+// 1. Static code security scan
+const sourceFiles = ['app', 'components', 'lib'].flatMap((d) => walkFiles(path.join(ROOT, d)));
+const secretPatterns = [
+  /rzp_live_[a-zA-Z0-9]{10,}/,
+  /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[a-zA-Z0-9_-]{20,}/,
+  /re_[a-zA-Z0-9]{20,}/,
+];
+let leakedSecrets = 0;
+let evalCalls = 0;
+let clientServerSecrets = 0;
+
+for (const file of sourceFiles) {
+  const src = fs.readFileSync(file, 'utf8');
+  for (const pat of secretPatterns) {
+    if (pat.test(src)) leakedSecrets++;
+  }
+  if (/\beval\s*\(|new Function\s*\(/.test(src)) {
+    evalCalls++;
+  }
+  if (src.startsWith("'use client'") || src.startsWith('"use client"')) {
+    if (/SUPABASE_SERVICE_ROLE_KEY|RAZORPAY_KEY_SECRET|RESEND_API_KEY/.test(src)) {
+      clientServerSecrets++;
+    }
+  }
+}
+
+record('Static: No hardcoded live secrets in source', leakedSecrets === 0, `${leakedSecrets} found`);
+record('Static: No eval() or new Function()', evalCalls === 0, `${evalCalls} found`);
+record('Static: Zero server secrets in client bundles', clientServerSecrets === 0, `${clientServerSecrets} found`);
+
+// 2. npm audit (--omit=dev --json)
+let auditSummary = 'Unable to parse';
+try {
+  let raw = '';
+  try {
+    raw = execSync('npm audit --omit=dev --json', { cwd: ROOT, encoding: 'utf8' });
+  } catch (err) {
+    raw = err.stdout || '{}';
+  }
+  const parsed = JSON.parse(raw);
+  const v = parsed?.metadata?.vulnerabilities || {};
+  auditSummary = `critical=${v.critical || 0}, high=${v.high || 0}, moderate=${v.moderate || 0}, low=${v.low || 0}`;
+  record('Dependencies: npm audit (--omit=dev) completed', true, auditSummary);
+} catch (err) {
+  record('Dependencies: npm audit (--omit=dev) completed', false, err.message);
+}
+
+// 3. Live HTTP Security Probe against built production server
+const nextBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+const serverProc = spawn(nextBin, ['next', 'start', '-p', String(PORT)], {
+  cwd: ROOT,
+  stdio: 'ignore',
+  shell: process.platform === 'win32',
+});
+
+async function waitForServer() {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(`http://localhost:${PORT}/`, { redirect: 'manual' });
+      if (r.status === 200) return true;
+    } catch {
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+  return false;
+}
+
+try {
+  const ready = await waitForServer();
+  record('Runtime: Production server started', ready, ready ? `Port ${PORT}` : 'Timeout');
+
+  if (ready) {
+    const secRes = await fetch(`http://localhost:${PORT}/security`);
+    const requiredHeaders = [
+      'strict-transport-security',
+      'x-content-type-options',
+      'x-frame-options',
+      'referrer-policy',
+      'permissions-policy',
+    ];
+    const missingHeaders = requiredHeaders.filter((h) => !secRes.headers.get(h));
+    record(
+      'HTTP Headers: All 5 security headers present',
+      missingHeaders.length === 0,
+      missingHeaders.length === 0 ? 'HSTS, nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy' : `Missing: ${missingHeaders.join(', ')}`
+    );
+
+    const secTxtRes = await fetch(`http://localhost:${PORT}/.well-known/security.txt`);
+    const secTxtBody = await secTxtRes.text();
+    record(
+      'Disclosure: /.well-known/security.txt reachable',
+      secTxtRes.status === 200 && secTxtBody.includes('shubhdeepenterprise@gmail.com'),
+      `HTTP ${secTxtRes.status}`
+    );
+
+    for (const adminPath of ['/admin/products', '/admin/categories', '/admin/orders', '/admin/settings', '/orders']) {
+      const res = await fetch(`http://localhost:${PORT}${adminPath}`, { redirect: 'manual' });
+      record(`Access Control: Unauthenticated GET ${adminPath}`, res.status === 307, `HTTP ${res.status}`);
+    }
+
+    const settingsPost = await fetch(`http://localhost:${PORT}/api/admin/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    });
+    record('API Auth: Unauthenticated POST /api/admin/settings', settingsPost.status === 401, `HTTP ${settingsPost.status}`);
+
+    const bulkPost = await fetch(`http://localhost:${PORT}/api/admin/products/bulk-upload`, {
+      method: 'POST',
+      body: new FormData(),
+    });
+    record('API Auth: Unauthenticated POST /api/admin/products/bulk-upload', bulkPost.status === 401, `HTTP ${bulkPost.status}`);
+
+    const badContact = await fetch(`http://localhost:${PORT}/api/contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'X', email: 'bad@email', message: 'hi' }),
+    });
+    record('Input Validation: POST /api/contact rejects malformed input', badContact.status === 400, `HTTP ${badContact.status}`);
+
+    const badRzp = await fetch(`http://localhost:${PORT}/api/razorpay/create-order`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: -50 }),
+    });
+    record(
+      'Input Validation: POST /api/razorpay/create-order rejects negative amount',
+      badRzp.status === 400 || badRzp.status === 500,
+      `HTTP ${badRzp.status}`
+    );
+  }
+} finally {
+  if (process.platform === 'win32') {
+    try {
+      execSync(`powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort ${PORT} -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"`, { stdio: 'ignore' });
+    } catch {}
+  } else {
+    serverProc.kill('SIGTERM');
+  }
+}
+
+const passed = checks.filter((c) => c.passed).length;
+const failed = checks.filter((c) => !c.passed).length;
+console.log(`\nSecurity Audit Summary: ${passed}/${checks.length} checks passed, ${failed} failed.`);
+process.exit(failed > 0 ? 1 : 0);

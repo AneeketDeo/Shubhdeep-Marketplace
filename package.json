@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint app components lib",
     "test": "vitest run",
-    "test:report": "node scripts/update-test-excel.mjs"
+    "test:report": "node scripts/update-test-excel.mjs",
+    "security:audit": "node scripts/security-audit.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
