@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { assertAdmin } from '@/lib/actions/auth';
 
@@ -15,6 +15,7 @@ type ProductInput = {
 };
 
 function revalidateStoreAndAdmin(productId?: string) {
+  revalidateTag('products', 'max');
   revalidatePath('/');
   revalidatePath('/category/all');
   revalidatePath('/admin/products');

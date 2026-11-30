@@ -28,6 +28,7 @@ vi.mock('react', async () => {
 
 vi.mock('next/cache', () => ({
   revalidatePath: mockRevalidatePath,
+  revalidateTag: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -301,5 +302,34 @@ describe('Admin Side — Auth Guards, CRUD, Bulk Upload, Settings & Orders', () 
       product_id: 'p1',
       quantity: -2,
     });
+  });
+
+  it('returns actionable migration message if orders_status_check constraint rejects cancelled', async () => {
+    mockServerGetUser.mockResolvedValue({
+      data: { user: { id: 'a1', email: 'admin@shubhdeep.com' } },
+    });
+
+    mockAdminFrom.mockImplementation(() => ({
+      select: () => ({
+        eq: () => ({
+          single: async () => ({
+            data: { id: 'ord-1', status: 'shipped', order_items: [] },
+            error: null,
+          }),
+        }),
+      }),
+      update: () => ({
+        eq: async () => ({
+          error: {
+            message:
+              'new row for relation "orders" violates check constraint "orders_status_check"',
+          },
+        }),
+      }),
+    }));
+
+    const res = await updateOrderStatus('ord-1', 'cancelled');
+    expect(res.success).toBe(false);
+    expect(res.error).toContain('supabase/migration.sql');
   });
 });

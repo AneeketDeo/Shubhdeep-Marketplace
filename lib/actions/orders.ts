@@ -376,6 +376,13 @@ export async function updateOrderStatus(
     .eq('id', orderId);
 
   if (error) {
+    if (error.message?.includes('orders_status_check')) {
+      return {
+        success: false,
+        error:
+          "Database constraint 'orders_status_check' does not allow 'cancelled' yet. Run supabase/migration.sql in your Supabase SQL Editor.",
+      };
+    }
     return { success: false, error: error.message };
   }
 
@@ -433,6 +440,13 @@ export async function cancelOrder(
     .eq('id', orderId);
 
   if (updateError) {
+    if (updateError.message?.includes('orders_status_check')) {
+      return {
+        success: false,
+        error:
+          "Database constraint 'orders_status_check' does not allow 'cancelled' yet. Run supabase/migration.sql in your Supabase SQL Editor.",
+      };
+    }
     return { success: false, error: updateError.message };
   }
 

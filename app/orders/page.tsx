@@ -1,6 +1,7 @@
 import { requireAuth } from '@/lib/actions/auth';
 import { getUserOrders } from '@/lib/actions/orders';
 import { CancelOrderButton } from '@/components/CancelOrderButton';
+import { DownloadInvoiceButton } from '@/components/DownloadInvoiceButton';
 import Link from 'next/link';
 import { Package } from 'lucide-react';
 
@@ -94,7 +95,10 @@ export default async function OrdersPage() {
                 >
                   View Order Details &rarr;
                 </Link>
-                {order.status === 'pending' && <CancelOrderButton orderId={order.id} compact />}
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadInvoiceButton order={order} compact />
+                  {order.status === 'pending' && <CancelOrderButton orderId={order.id} compact />}
+                </div>
               </div>
             </div>
           ))}

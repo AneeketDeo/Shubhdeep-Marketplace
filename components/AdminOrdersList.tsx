@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Order, OrderStatus } from '@/lib/types/database';
 import { OrderStatusSelect } from '@/components/OrderStatusSelect';
 import { CancelOrderButton } from '@/components/CancelOrderButton';
+import { DownloadInvoiceButton } from '@/components/DownloadInvoiceButton';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
 type AdminOrdersListProps = {
@@ -156,9 +157,12 @@ export function AdminOrdersList({ orders }: AdminOrdersListProps) {
                       {new Date(order.created_at).toLocaleDateString('en-IN')}
                     </td>
                     <td className="px-5 py-4 whitespace-nowrap text-right">
-                      {order.status === 'pending' && (
-                        <CancelOrderButton orderId={order.id} compact />
-                      )}
+                      <div className="inline-flex items-center justify-end gap-2">
+                        <DownloadInvoiceButton order={order} compact />
+                        {order.status === 'pending' && (
+                          <CancelOrderButton orderId={order.id} compact />
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

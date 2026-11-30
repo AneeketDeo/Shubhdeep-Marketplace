@@ -7,12 +7,14 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint app components lib",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:report": "node scripts/update-test-excel.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.4",
+    "jspdf": "^4.2.1",
     "lucide-react": "^0.427.0",
     "next": "16.0.10",
     "razorpay": "^2.9.2",

@@ -3,16 +3,24 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCartStore } from '@/lib/store/cart';
-import { ShoppingCart, Package, Search, LogOut, ShieldCheck, Phone } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ShoppingCart, Package, Search, LogOut, ShieldCheck, Phone, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useAppAuth } from '@/components/Providers';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { Product } from '@/lib/types/database';
+
+const searchCache = new Map<string, Product[]>();
 
 export function Navbar() {
   const itemCount = useCartStore((state) => state.getItemCount());
   const [searchQuery, setSearchQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<Product[]>([]);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const searchBoxRef = useRef<HTMLFormElement>(null);
+
   const router = useRouter();
   const { user, isAdmin, refreshUser, showToast } = useAppAuth();
   const [mounted, setMounted] = useState(false);
@@ -21,8 +29,64 @@ export function Navbar() {
     setMounted(true);
   }, []);
 
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setShowDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSuggestions([]);
+      setSearching(false);
+      return;
+    }
+
+    const cacheKey = trimmed.toLowerCase();
+    const cached = searchCache.get(cacheKey);
+    if (cached) {
+      setSuggestions(cached);
+      setSearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearching(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/products/search?q=${encodeURIComponent(trimmed)}&limit=6`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        const items: Product[] = Array.isArray(data.results) ? data.results : [];
+        searchCache.set(cacheKey, items);
+        setSuggestions(items);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          setSuggestions([]);
+        }
+      } finally {
+        setSearching(false);
+      }
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery]);
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    setShowDropdown(false);
     const q = searchQuery.trim();
     if (q) {
       router.push(`/category/all?search=${encodeURIComponent(q)}`);
@@ -69,19 +133,81 @@ export function Navbar() {
           </Link>
 
           <form
+            ref={searchBoxRef}
             onSubmit={handleSearch}
-            className="order-3 w-full md:order-2 md:flex-1 md:max-w-lg md:mx-6"
+            className="order-3 w-full md:order-2 md:flex-1 md:max-w-lg md:mx-6 relative"
           >
             <div className="relative">
               <input
                 type="text"
                 placeholder="Search notebooks, pens, art supplies..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full px-4 py-2 pl-10 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 bg-white text-sm"
+                onFocus={() => searchQuery.trim() && setShowDropdown(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setShowDropdown(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setShowDropdown(false);
+                }}
+                className="w-full px-4 py-2 pl-10 pr-8 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 bg-white text-sm"
               />
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+              {searching && (
+                <Loader2 className="absolute right-3 top-2.5 h-4 w-4 text-indigo-600 animate-spin" />
+              )}
             </div>
+
+            {showDropdown && searchQuery.trim() && (
+              <div className="absolute left-0 right-0 mt-1.5 bg-white text-gray-900 border border-gray-200 rounded-2xl shadow-xl overflow-hidden z-50">
+                {suggestions.length === 0 && !searching ? (
+                  <div className="px-4 py-3 text-sm text-gray-600">
+                    No instant matches for &ldquo;{searchQuery.trim()}&rdquo;
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-gray-100 max-h-80 overflow-y-auto">
+                    {suggestions.map((item) => (
+                      <li key={item.id}>
+                        <Link
+                          href={`/product/${item.id}`}
+                          onClick={() => setShowDropdown(false)}
+                          className="flex items-center gap-3 px-4 py-2.5 hover:bg-indigo-50 transition"
+                        >
+                          <div className="relative h-10 w-10 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0">
+                            <Image
+                              src={item.images?.[0] || '/placeholder-product.svg'}
+                              alt={item.title}
+                              fill
+                              unoptimized
+                              className="object-cover"
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-semibold text-gray-900 truncate">
+                              {item.title}
+                            </p>
+                            {item.category?.name && (
+                              <p className="text-xs text-gray-500 truncate">
+                                {item.category.name}
+                              </p>
+                            )}
+                          </div>
+                          <span className="text-sm font-bold text-indigo-900">
+                            ₹{Number(item.price).toFixed(2)}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <button
+                  type="submit"
+                  className="w-full px-4 py-2 bg-gray-50 hover:bg-gray-100 text-xs font-semibold text-indigo-700 text-left border-t border-gray-100"
+                >
+                  View all results for &ldquo;{searchQuery.trim()}&rdquo; &rarr;
+                </button>
+              </div>
+            )}
           </form>
 
           <nav className="order-2 md:order-3 flex items-center gap-2.5 md:gap-3.5 text-sm font-medium">

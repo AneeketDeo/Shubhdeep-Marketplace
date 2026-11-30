@@ -118,6 +118,8 @@ INSERT INTO categories (name) VALUES
   ('School Supplies');
 ```
 
+> **Upgrading an existing database?** Run [`supabase/migration.sql`](supabase/migration.sql) in your Supabase SQL Editor to add the `'cancelled'` status to `orders_status_check`, add the `products.mrp` column, ensure the `settings` table exists, and create the search trigram index.
+
 ### 1.3 Storage Bucket Setup
 
 1. Go to Storage in your Supabase dashboard

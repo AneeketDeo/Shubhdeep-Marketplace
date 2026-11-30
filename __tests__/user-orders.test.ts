@@ -21,6 +21,7 @@ const {
 
 vi.mock('next/cache', () => ({
   revalidatePath: mockRevalidatePath,
+  revalidateTag: vi.fn(),
 }));
 
 vi.mock('@/lib/actions/auth', () => ({

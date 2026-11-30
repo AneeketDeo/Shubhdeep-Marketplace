@@ -1,4 +1,5 @@
 import { getOrderById } from '@/lib/actions/orders';
+import { DownloadInvoiceButton } from '@/components/DownloadInvoiceButton';
 import Link from 'next/link';
 import { CheckCircle } from 'lucide-react';
 
@@ -98,6 +99,7 @@ export default async function SuccessPage({ searchParams }: PageProps) {
         )}
 
         <div className="flex flex-wrap gap-4 justify-center">
+          <DownloadInvoiceButton order={order} />
           <Link
             href={`/orders/${order.id}`}
             className="bg-indigo-900 text-white px-6 py-3 rounded-xl font-semibold hover:bg-indigo-800 transition"

@@ -1,6 +1,9 @@
 import { cache } from 'react';
+import { unstable_cache } from 'next/cache';
+import { createClient as createPublicClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { Product, Category } from '@/lib/types/database';
+import { fuzzySearchProducts } from '@/lib/utils/fuzzySearch';
 
 function hasPublicSupabaseEnv() {
   return Boolean(
@@ -56,13 +59,6 @@ export async function getProducts(filters?: {
     query = query.eq('category_id', filters.categoryId);
   }
 
-  if (filters?.search) {
-    const term = filters.search.trim();
-    if (term) {
-      query = query.or(`title.ilike.%${term}%,description.ilike.%${term}%`);
-    }
-  }
-
   if (filters?.minPrice !== undefined && Number.isFinite(filters.minPrice)) {
     query = query.gte('price', filters.minPrice);
   }
@@ -88,6 +84,10 @@ export async function getProducts(filters?: {
 
   let results = data || [];
 
+  if (filters?.search && filters.search.trim()) {
+    results = fuzzySearchProducts(results, filters.search);
+  }
+
   if (filters?.discountOnly) {
     results = results.filter((p) => p.mrp && p.mrp > p.price);
   }
@@ -100,6 +100,39 @@ export async function getProducts(filters?: {
   }
 
   return results;
+}
+
+const getCachedSearchCatalog = unstable_cache(
+  async (): Promise<Product[]> => {
+    if (!hasPublicSupabaseEnv()) return [];
+    const supabase = createPublicClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    );
+    const { data, error } = await supabase
+      .from('products')
+      .select('*, category:categories(id, name, created_at)')
+      .gt('stock', 0)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('Error fetching search catalog:', error);
+      return [];
+    }
+
+    return (data || []) as unknown as Product[];
+  },
+  ['search-catalog'],
+  { revalidate: 30, tags: ['products'] }
+);
+
+export async function searchProductsFast(query: string, limit = 8): Promise<Product[]> {
+  if (!hasPublicSupabaseEnv()) return [];
+  const catalog = await getCachedSearchCatalog();
+  if (!query.trim()) {
+    return catalog.slice(0, limit);
+  }
+  return fuzzySearchProducts(catalog, query, limit);
 }
 
 export const getProductById = cache(async (id: string): Promise<Product | null> => {

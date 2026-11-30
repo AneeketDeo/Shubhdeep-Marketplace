@@ -1,0 +1,26 @@
+-- Run this idempotent migration in your Supabase SQL Editor to upgrade an existing database
+
+-- 1. Allow 'cancelled' in orders.status check constraint
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
+ALTER TABLE orders ADD CONSTRAINT orders_status_check
+  CHECK (status IN ('pending', 'shipped', 'delivered', 'cancelled'));
+
+-- 2. Add optional MRP column to products for discount display
+ALTER TABLE products ADD COLUMN IF NOT EXISTS mrp NUMERIC(10, 2);
+
+-- 3. Ensure settings table exists (for Razorpay toggle)
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+INSERT INTO settings (key, value)
+VALUES ('razorpay_enabled', '{"enabled": true}'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+
+ALTER TABLE settings ENABLE ROW LEVEL SECURITY;
+
+-- 4. Enable trigram extension & index for faster product search
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX IF NOT EXISTS idx_products_title_trgm ON products USING gin (title gin_trgm_ops);
