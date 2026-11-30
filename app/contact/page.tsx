@@ -186,7 +186,7 @@ export default function ContactPage() {
               className="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 text-white py-3 px-4 rounded-xl font-semibold hover:bg-emerald-700 transition shadow-sm"
             >
               <MessageCircle className="h-5 w-5" />
-              Send Message on WhatsApp ({STORE_PHONE})
+              Send Message on WhatsApp
             </a>
           </div>
         </div>

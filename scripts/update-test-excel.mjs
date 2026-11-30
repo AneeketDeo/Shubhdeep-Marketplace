@@ -158,13 +158,13 @@ const CASE_METADATA = {
     steps: 'Call buildInvoiceData(order)',
     expected: 'Includes INV- prefix, Shubhdeep contact details, and accurate totals',
   },
-  'generates and downloads PDF purely on client side via jspdf': {
+  'generates and downloads PDF purely on client side via jspdf without header overlap': {
     side: 'Both',
     module: 'Client Invoice PDF',
     type: 'Integration',
     preconditions: 'Order object in browser context',
     steps: 'Call downloadOrderInvoicePdf(order)',
-    expected: 'Dynamically loads jsPDF and calls save("Invoice_<ID>.pdf")',
+    expected: 'Dynamically loads jsPDF, wraps header address cleanly, saves Invoice_<ID>.pdf',
   },
   'validates admin email case-insensitively and fails closed when unset': {
     side: 'Admin',

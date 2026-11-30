@@ -293,7 +293,6 @@ export async function getOrderById(
     return null;
   }
 
-  const currentUser = await getCurrentUser();
   const useAdmin = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
   const client = useAdmin ? createAdminClient() : await createClient();
 
@@ -306,7 +305,11 @@ export async function getOrderById(
     query = query.eq('user_id', userId);
   }
 
-  const { data, error } = await query.single();
+  // Run user lookup and order query in parallel to cut latency in half
+  const [currentUser, { data, error }] = await Promise.all([
+    getCurrentUser(),
+    query.single(),
+  ]);
 
   if (error || !data) {
     if (error) console.error('Error fetching order:', error);

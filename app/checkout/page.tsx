@@ -202,7 +202,6 @@ export default function CheckoutPage() {
       clearCart();
       showToast('Order placed successfully!', { type: 'success' });
       router.push(`/success?orderId=${result.orderId}`);
-      router.refresh();
     } catch (error: any) {
       showToast(error.message || 'Failed to place order', { type: 'error' });
     } finally {

@@ -94,6 +94,7 @@ describe('User & Admin Side — Client-Side PDF Invoice Generation', () => {
   it('builds structured invoice data with updated store contact details', () => {
     const invoice = buildInvoiceData(sampleOrder);
 
+    expect(STORE_INVOICE_INFO.name).toBe('Shubhdeep Enterprises');
     expect(STORE_INVOICE_INFO.email).toBe('shubhdeepenterprise@gmail.com');
     expect(STORE_INVOICE_INFO.phone).toBe('8830864523');
     expect(STORE_INVOICE_INFO.address).toBe(
@@ -110,11 +111,16 @@ describe('User & Admin Side — Client-Side PDF Invoice Generation', () => {
     expect(invoice.totalAmount).toBe(348);
   });
 
-  it('generates and downloads PDF purely on client side via jspdf', async () => {
+  it('generates and downloads PDF purely on client side via jspdf without header overlap', async () => {
     const invoice = await downloadOrderInvoicePdf(sampleOrder);
 
     expect(invoice.fileName).toBe('Invoice_ABCD1234.pdf');
     expect(mockSave).toHaveBeenCalledWith('Invoice_ABCD1234.pdf');
     expect(mockDocInstance.text).toHaveBeenCalled();
+    // Ensure store address in header is wrapped inside left column (reserving >= 140pt for Invoice #)
+    expect(mockDocInstance.splitTextToSize).toHaveBeenCalledWith(
+      STORE_INVOICE_INFO.address,
+      595 - 80 - 140
+    );
   });
 });

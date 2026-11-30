@@ -1,7 +1,7 @@
 import { Order } from '@/lib/types/database';
 
 export const STORE_INVOICE_INFO = {
-  name: 'Shubhdeep Marketplace',
+  name: 'Shubhdeep Enterprises',
   email: 'shubhdeepenterprise@gmail.com',
   phone: '8830864523',
   address:
@@ -90,38 +90,42 @@ export async function downloadOrderInvoicePdf(order: Order): Promise<InvoiceData
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 40;
-  let y = 48;
+  const maxHeaderLeftWidth = pageWidth - margin * 2 - 140;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  const headerAddressLines: string[] = doc.splitTextToSize(
+    STORE_INVOICE_INFO.address,
+    maxHeaderLeftWidth
+  );
+  const headerContactLine = `Ph: ${STORE_INVOICE_INFO.phone} | Email: ${STORE_INVOICE_INFO.email}`;
+  const headerHoursLine = STORE_INVOICE_INFO.hours;
+  const headerHeight = Math.max(106, 56 + headerAddressLines.length * 12 + 34);
 
   // Header Banner
   doc.setFillColor(30, 58, 138); // Deep Indigo
-  doc.rect(0, 0, pageWidth, 88, 'F');
+  doc.rect(0, 0, pageWidth, headerHeight, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(20);
-  doc.text(STORE_INVOICE_INFO.name, margin, 38);
+  doc.text(STORE_INVOICE_INFO.name, margin, 36);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text(
-    `${STORE_INVOICE_INFO.address} | Ph: ${STORE_INVOICE_INFO.phone}`,
-    margin,
-    56
-  );
-  doc.text(
-    `Email: ${STORE_INVOICE_INFO.email} | ${STORE_INVOICE_INFO.hours}`,
-    margin,
-    70
-  );
+  doc.setFontSize(9);
+  doc.text(headerAddressLines, margin, 54);
+  const afterAddressY = 54 + headerAddressLines.length * 12;
+  doc.text(headerContactLine, margin, afterAddressY);
+  doc.text(headerHoursLine, margin, afterAddressY + 13);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.text('INVOICE', pageWidth - margin, 42, { align: 'right' });
+  doc.text('INVOICE', pageWidth - margin, 38, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
-  doc.text(invoice.invoiceNumber, pageWidth - margin, 60, { align: 'right' });
+  doc.text(invoice.invoiceNumber, pageWidth - margin, 56, { align: 'right' });
 
-  y = 118;
+  let y = headerHeight + 28;
   doc.setTextColor(15, 23, 42);
 
   // Order Metadata & Bill To side-by-side
@@ -227,7 +231,7 @@ export async function downloadOrderInvoicePdf(order: Order): Promise<InvoiceData
   doc.setFontSize(9);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    'This is a computer-generated invoice. Thank you for shopping with Shubhdeep Marketplace!',
+    'This is a computer-generated invoice. Thank you for shopping with Shubhdeep Enterprises!',
     pageWidth / 2,
     800,
     { align: 'center' }
