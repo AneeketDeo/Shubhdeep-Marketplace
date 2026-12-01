@@ -7,6 +7,7 @@ import { assertAdmin, getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
 import { Order, OrderStatus, Address } from '@/lib/types/database';
 import { verifyRazorpaySignature } from '@/lib/utils/razorpay';
 import { calculatePlanBillingTotal } from '@/lib/utils/billing';
+import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 
 async function restoreOrderStock(
   adminSupabase: ReturnType<typeof createAdminClient>,
@@ -235,8 +236,32 @@ export async function createOrder(data: {
     revalidatePath('/');
     revalidatePath('/category/all');
 
+    await logAppEvent({
+      level: 'info',
+      category: 'order',
+      event: 'order.created',
+      message: `Order ${orderData.id.slice(0, 8)} placed (${data.paymentMethod}) for Rs. ${totalAmount}`,
+      requestId: createRequestId(),
+      userId: effectiveUserId,
+      actorEmail: user.email,
+      metadata: {
+        orderId: orderData.id,
+        paymentMethod: data.paymentMethod,
+        totalAmount,
+        itemCount: verifiedItems.length,
+        promoCode: data.promoCode || null,
+      },
+    });
+
     return { orderId: orderData.id };
   } catch (error: any) {
+    await logAppEvent({
+      level: 'error',
+      category: 'order',
+      event: 'order.create_exception',
+      message: error?.message || 'Unexpected error creating order',
+      requestId: createRequestId(),
+    });
     return { orderId: '', error: error.message };
   }
 }

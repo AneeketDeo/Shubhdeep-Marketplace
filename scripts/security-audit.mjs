@@ -135,10 +135,13 @@ try {
       );
     }
 
-    for (const adminPath of ['/admin/products', '/admin/categories', '/admin/orders', '/admin/settings', '/orders', '/billing']) {
+    for (const adminPath of ['/admin/products', '/admin/categories', '/admin/orders', '/admin/logs', '/admin/settings', '/orders', '/billing']) {
       const res = await fetch(`http://localhost:${PORT}${adminPath}`, { redirect: 'manual' });
       record(`Access Control: Unauthenticated GET ${adminPath}`, res.status === 307, `HTTP ${res.status}`);
     }
+
+    const settingsGetLogs = await fetch(`http://localhost:${PORT}/api/admin/logs`);
+    record('API Auth: Unauthenticated GET /api/admin/logs', settingsGetLogs.status === 401, `HTTP ${settingsGetLogs.status}`);
 
     const settingsPost = await fetch(`http://localhost:${PORT}/api/admin/settings`, {
       method: 'POST',

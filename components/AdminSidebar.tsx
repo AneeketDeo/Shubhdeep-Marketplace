@@ -2,7 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Package, ShoppingBag, LogOut, Settings, FolderTree } from 'lucide-react';
+import {
+  Package,
+  ShoppingBag,
+  LogOut,
+  Settings,
+  FolderTree,
+  ScrollText,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAppAuth } from '@/components/Providers';
 
@@ -24,6 +31,7 @@ export function AdminSidebar() {
     { href: '/admin/products', label: 'Products', icon: Package },
     { href: '/admin/categories', label: 'Categories', icon: FolderTree },
     { href: '/admin/orders', label: 'Orders', icon: ShoppingBag },
+    { href: '/admin/logs', label: 'Logs', icon: ScrollText },
     { href: '/admin/settings', label: 'Settings', icon: Settings },
   ];
 

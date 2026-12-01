@@ -1,10 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyRazorpaySignature } from '@/lib/utils/razorpay';
+import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
+  const requestId = createRequestId();
   try {
     const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
     if (!keySecret) {
+      await logAppEvent({
+        level: 'error',
+        category: 'payment',
+        event: 'razorpay.verify.misconfigured',
+        message: 'Razorpay key secret missing during signature verification',
+        requestId,
+        durationMs: Date.now() - startedAt,
+      });
       return NextResponse.json(
         { verified: false, error: 'Razorpay is not configured on the server' },
         { status: 500 }
@@ -31,11 +42,30 @@ export async function POST(request: NextRequest) {
     );
 
     if (!isValid) {
+      await logAppEvent({
+        level: 'warn',
+        category: 'payment',
+        event: 'razorpay.verify.invalid_signature',
+        message: 'Rejected payment with invalid Razorpay signature',
+        requestId,
+        durationMs: Date.now() - startedAt,
+        metadata: { orderId: razorpayOrderId, paymentId: razorpayPaymentId },
+      });
       return NextResponse.json(
         { verified: false, error: 'Invalid payment signature' },
         { status: 400 }
       );
     }
+
+    await logAppEvent({
+      level: 'info',
+      category: 'payment',
+      event: 'razorpay.verify.succeeded',
+      message: `Verified Razorpay payment ${razorpayPaymentId}`,
+      requestId,
+      durationMs: Date.now() - startedAt,
+      metadata: { orderId: razorpayOrderId, paymentId: razorpayPaymentId },
+    });
 
     return NextResponse.json({
       verified: true,
@@ -43,6 +73,14 @@ export async function POST(request: NextRequest) {
       paymentId: razorpayPaymentId,
     });
   } catch (error: any) {
+    await logAppEvent({
+      level: 'error',
+      category: 'payment',
+      event: 'razorpay.verify.exception',
+      message: error?.message || 'Payment verification failed',
+      requestId,
+      durationMs: Date.now() - startedAt,
+    });
     return NextResponse.json(
       { verified: false, error: error?.message || 'Payment verification failed' },
       { status: 500 }

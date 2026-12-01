@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Razorpay from 'razorpay';
+import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
+  const requestId = createRequestId();
   try {
     const keyId = (
       process.env.RAZORPAY_KEY_ID ||
@@ -11,6 +14,14 @@ export async function POST(request: NextRequest) {
     const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
 
     if (!keyId || !keySecret) {
+      await logAppEvent({
+        level: 'error',
+        category: 'payment',
+        event: 'razorpay.create_order.misconfigured',
+        message: 'Razorpay credentials missing on server',
+        requestId,
+        durationMs: Date.now() - startedAt,
+      });
       return NextResponse.json(
         { error: 'Razorpay is not configured on the server' },
         { status: 500 }
@@ -41,6 +52,16 @@ export async function POST(request: NextRequest) {
 
     const order = await razorpay.orders.create(options);
 
+    await logAppEvent({
+      level: 'info',
+      category: 'payment',
+      event: 'razorpay.create_order.succeeded',
+      message: `Created Razorpay order ${order.id} for Rs. ${amountInRupees}`,
+      requestId,
+      durationMs: Date.now() - startedAt,
+      metadata: { orderId: order.id, amountPaise: order.amount, currency: order.currency },
+    });
+
     return NextResponse.json({
       order_id: order.id,
       orderId: order.id,
@@ -50,12 +71,20 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     const statusCode = error?.statusCode === 401 ? 401 : 500;
+    const errMsg =
+      error?.error?.description || error?.message || 'Failed to create Razorpay order';
+    await logAppEvent({
+      level: 'error',
+      category: 'payment',
+      event: 'razorpay.create_order.failed',
+      message: errMsg,
+      requestId,
+      durationMs: Date.now() - startedAt,
+      metadata: { statusCode },
+    });
     return NextResponse.json(
       {
-        error:
-          error?.error?.description ||
-          error?.message ||
-          'Failed to create Razorpay order',
+        error: errMsg,
       },
       { status: statusCode }
     );

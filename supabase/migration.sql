@@ -61,3 +61,23 @@ BEGIN
       FOR SELECT USING (auth.uid() = user_id);
   END IF;
 END $$;
+
+-- 7. Structured application & audit logs
+CREATE TABLE IF NOT EXISTS application_logs (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  level TEXT NOT NULL CHECK (level IN ('debug', 'info', 'warn', 'error')),
+  category TEXT NOT NULL,
+  event TEXT NOT NULL,
+  message TEXT NOT NULL,
+  request_id TEXT,
+  user_id UUID,
+  actor_email TEXT,
+  duration_ms INTEGER,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
+CREATE INDEX IF NOT EXISTS idx_application_logs_created_at ON application_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_application_logs_level_category ON application_logs (level, category);
+
+ALTER TABLE application_logs ENABLE ROW LEVEL SECURITY;

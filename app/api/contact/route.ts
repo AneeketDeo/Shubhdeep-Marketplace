@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isStrictValidEmail } from '@/lib/utils/validation';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 
 const STORE_EMAIL = 'shubhdeepenterprise@gmail.com';
 
@@ -71,11 +72,28 @@ export async function POST(req: NextRequest) {
 
       if (!resendRes.ok) {
         const errText = await resendRes.text();
+        await logAppEvent({
+          level: 'error',
+          category: 'contact',
+          event: 'contact.resend_failed',
+          message: `Resend email failed (${resendRes.status})`,
+          requestId: createRequestId(),
+          metadata: { status: resendRes.status },
+        });
         return NextResponse.json(
           { ok: false, error: `Email delivery failed: ${errText}` },
           { status: 502 }
         );
       }
+
+      await logAppEvent({
+        level: 'info',
+        category: 'contact',
+        event: 'contact.email_sent',
+        message: 'Contact inquiry delivered via email',
+        requestId: createRequestId(),
+        actorEmail: email,
+      });
 
       return NextResponse.json({
         ok: true,
@@ -83,6 +101,15 @@ export async function POST(req: NextRequest) {
         recipient: STORE_EMAIL,
       });
     }
+
+    await logAppEvent({
+      level: 'info',
+      category: 'contact',
+      event: 'contact.inquiry_logged',
+      message: 'Contact inquiry recorded (email transport fallback)',
+      requestId: createRequestId(),
+      actorEmail: email,
+    });
 
     const subject = encodeURIComponent(`Store Inquiry from ${name}`);
     const bodyText = encodeURIComponent(

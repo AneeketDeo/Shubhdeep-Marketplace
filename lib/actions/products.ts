@@ -4,6 +4,7 @@ import { createClient as createPublicClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { Product, Category } from '@/lib/types/database';
 import { fuzzySearchProducts } from '@/lib/utils/fuzzySearch';
+import { logAppEvent } from '@/lib/utils/logger';
 
 function hasPublicSupabaseEnv() {
   return Boolean(
@@ -26,7 +27,12 @@ export const getCategories = cache(async (): Promise<Category[]> => {
     .order('name');
 
   if (error) {
-    console.error('Error fetching categories:', error);
+    await logAppEvent({
+      level: 'error',
+      category: 'catalog',
+      event: 'catalog.get_categories.failed',
+      message: error.message || 'Error fetching categories',
+    });
     return [];
   }
 
@@ -78,7 +84,12 @@ export async function getProducts(filters?: {
   const { data, error } = await query;
 
   if (error) {
-    console.error('Error fetching products:', error);
+    await logAppEvent({
+      level: 'error',
+      category: 'catalog',
+      event: 'catalog.get_products.failed',
+      message: error.message || 'Error fetching products',
+    });
     return [];
   }
 
@@ -115,7 +126,12 @@ const getCachedSearchCatalog = unstable_cache(
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('Error fetching search catalog:', error);
+      await logAppEvent({
+        level: 'error',
+        category: 'catalog',
+        event: 'catalog.search_cache.failed',
+        message: error.message || 'Error fetching search catalog',
+      });
       return [];
     }
 
@@ -144,7 +160,13 @@ export const getProductById = cache(async (id: string): Promise<Product | null> 
     .single();
 
   if (error) {
-    console.error('Error fetching product:', error);
+    await logAppEvent({
+      level: 'error',
+      category: 'catalog',
+      event: 'catalog.get_product.failed',
+      message: error.message || 'Error fetching product',
+      metadata: { productId: id },
+    });
     return null;
   }
 
@@ -161,7 +183,12 @@ export async function getFeaturedProducts(): Promise<Product[]> {
     .limit(8);
 
   if (error) {
-    console.error('Error fetching featured products:', error);
+    await logAppEvent({
+      level: 'error',
+      category: 'catalog',
+      event: 'catalog.get_featured.failed',
+      message: error.message || 'Error fetching featured products',
+    });
     return [];
   }
 
@@ -182,7 +209,13 @@ export async function getRelatedProducts(
     .limit(4);
 
   if (error) {
-    console.error('Error fetching related products:', error);
+    await logAppEvent({
+      level: 'error',
+      category: 'catalog',
+      event: 'catalog.get_related.failed',
+      message: error.message || 'Error fetching related products',
+      metadata: { productId, categoryId },
+    });
     return [];
   }
 

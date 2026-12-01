@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
 import { getCategories } from '@/lib/actions/products';
+import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 import {
   SimpleCategory,
   extractProductLocallyFromTranscript,
@@ -39,9 +40,19 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
+  const requestId = createRequestId();
+
   try {
     const user = await getCurrentUser();
     if (!user || !(await isAdminEmail(user.email))) {
+      await logAppEvent({
+        level: 'warn',
+        category: 'voice_ai',
+        event: 'voice_extract.unauthorized',
+        message: 'Unauthorized access attempt on voice-extract endpoint',
+        requestId,
+      });
       return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -60,7 +71,7 @@ export async function POST(req: NextRequest) {
       const rawAudio = formData.get('audio');
       if (rawAudio instanceof Blob && rawAudio.size > 0) {
         audioFile = rawAudio;
-        audioMimeType = rawAudio.type || 'audio/webm';
+        audioMimeType = (rawAudio.type || 'audio/webm').split(';')[0].trim() || 'audio/webm';
         if (rawAudio instanceof File && rawAudio.name) {
           audioFileName = rawAudio.name;
         }
@@ -104,15 +115,43 @@ export async function POST(req: NextRequest) {
 
     if (!groqConfigured && !geminiConfigured) {
       if (transcript.length >= 3) {
+        const localProduct = extractProductLocallyFromTranscript(transcript, categories);
+        await logAppEvent({
+          level: 'warn',
+          category: 'voice_ai',
+          event: 'voice_extract.no_cloud_keys_local_fallback',
+          message: 'Cloud AI keys not configured; used local transcript parser',
+          requestId,
+          userId: user.id,
+          actorEmail: user.email,
+          durationMs: Date.now() - startedAt,
+          metadata: {
+            preferredProvider,
+            groqConfigured,
+            geminiConfigured,
+            hasAudio: Boolean(audioFile),
+          },
+        });
         return NextResponse.json({
           ok: true,
           providerUsed: 'local-fallback',
           fallbackNotice:
-            'Cloud AI API key is not configured yet, so fields were parsed smoothly using local smart extraction.',
+            'Cloud AI API keys are not configured yet, so fields were parsed smoothly using local smart extraction.',
           transcript,
-          product: extractProductLocallyFromTranscript(transcript, categories),
+          product: localProduct,
         });
       }
+
+      await logAppEvent({
+        level: 'error',
+        category: 'voice_ai',
+        event: 'voice_extract.not_configured',
+        message: 'No valid GROQ or GEMINI API key found and no transcript available',
+        requestId,
+        userId: user.id,
+        actorEmail: user.email,
+        durationMs: Date.now() - startedAt,
+      });
       return NextResponse.json(
         {
           ok: false,
@@ -129,16 +168,37 @@ export async function POST(req: NextRequest) {
     const tryGroq = async () => {
       if (!groqConfigured) return null;
       let text = resolvedTranscript;
+
       if (audioFile) {
-        const sttText = await transcribeWithGroqWhisper(groqKey, audioFile, audioFileName);
-        if (sttText) {
-          text = sttText;
-          resolvedTranscript = sttText;
+        try {
+          const sttText = await transcribeWithGroqWhisper(groqKey, audioFile, audioFileName);
+          if (sttText) {
+            text = sttText;
+            resolvedTranscript = sttText;
+          }
+        } catch (sttErr: unknown) {
+          const sttMsg = sttErr instanceof Error ? sttErr.message : 'Whisper failed';
+          if (text && text.length >= 3) {
+            await logAppEvent({
+              level: 'warn',
+              category: 'voice_ai',
+              event: 'voice_extract.groq_whisper_skipped_to_text',
+              message: formatCleanAiError(sttMsg),
+              requestId,
+              userId: user.id,
+              actorEmail: user.email,
+              metadata: { audioMimeType, audioBytes: audioFile.size },
+            });
+          } else {
+            throw sttErr;
+          }
         }
       }
+
       if (!text || text.length < 3) {
         throw new Error('Could not capture clear speech from the audio.');
       }
+
       const res = await extractWithGroqLlm(groqKey, text, categories);
       return { providerUsed: 'groq', ...res };
     };
@@ -146,17 +206,43 @@ export async function POST(req: NextRequest) {
     const tryGemini = async () => {
       if (!geminiConfigured) return null;
       const audioBuffer = audioFile ? Buffer.from(await audioFile.arrayBuffer()) : undefined;
-      const res = await extractWithGemini({
-        apiKey: geminiKey,
-        transcript: resolvedTranscript,
-        audioBuffer,
-        audioMimeType,
-        categories,
-      });
-      if (res.transcript) {
-        resolvedTranscript = res.transcript;
+
+      try {
+        const res = await extractWithGemini({
+          apiKey: geminiKey,
+          transcript: resolvedTranscript,
+          audioBuffer,
+          audioMimeType,
+          categories,
+        });
+        if (res.transcript) {
+          resolvedTranscript = res.transcript;
+        }
+        return { providerUsed: 'gemini', ...res };
+      } catch (audioErr: unknown) {
+        // If multimodal audio fails and live captions exist, retry text-only Gemini before failing over
+        if (audioBuffer && resolvedTranscript && resolvedTranscript.length >= 3) {
+          await logAppEvent({
+            level: 'warn',
+            category: 'voice_ai',
+            event: 'voice_extract.gemini_audio_fallback_to_text',
+            message: formatCleanAiError(
+              audioErr instanceof Error ? audioErr.message : 'Gemini audio call failed'
+            ),
+            requestId,
+            userId: user.id,
+            actorEmail: user.email,
+            metadata: { audioMimeType, audioBytes: audioBuffer.length },
+          });
+          const textRes = await extractWithGemini({
+            apiKey: geminiKey,
+            transcript: resolvedTranscript,
+            categories,
+          });
+          return { providerUsed: 'gemini', ...textRes };
+        }
+        throw audioErr;
       }
-      return { providerUsed: 'gemini', ...res };
     };
 
     const steps =
@@ -168,25 +254,77 @@ export async function POST(req: NextRequest) {
       try {
         const result = await step();
         if (result) {
+          await logAppEvent({
+            level: 'info',
+            category: 'voice_ai',
+            event: 'voice_extract.succeeded',
+            message: `Extracted product via ${result.providerUsed}`,
+            requestId,
+            userId: user.id,
+            actorEmail: user.email,
+            durationMs: Date.now() - startedAt,
+            metadata: {
+              providerUsed: result.providerUsed,
+              preferredProvider,
+              fallbackFromErrors: errors,
+              hasAudio: Boolean(audioFile),
+              extractedTitle: result.product.title || null,
+            },
+          });
+
           return NextResponse.json({
             ok: true,
             providerUsed: result.providerUsed,
             fallbackNotice:
               errors.length > 0
-                ? `Primary AI provider failed, automatically switched to ${result.providerUsed.toUpperCase()}.`
+                ? `Primary AI provider failed (${errors[0]}), automatically switched to ${result.providerUsed.toUpperCase()}.`
                 : undefined,
             transcript: result.transcript,
             product: result.product,
           });
         }
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'AI provider unavailable';
-        errors.push(formatCleanAiError(msg));
+        const msg = formatCleanAiError(
+          err instanceof Error ? err.message : 'AI provider unavailable'
+        );
+        errors.push(msg);
+        await logAppEvent({
+          level: 'warn',
+          category: 'voice_ai',
+          event: 'voice_extract.provider_failed',
+          message: msg,
+          requestId,
+          userId: user.id,
+          actorEmail: user.email,
+          metadata: {
+            preferredProvider,
+            groqConfigured,
+            geminiConfigured,
+            hasAudio: Boolean(audioFile),
+            audioMimeType,
+          },
+        });
       }
     }
 
-    // Final smooth fallback: deterministic local parser whenever transcript text exists
     if (resolvedTranscript && resolvedTranscript.length >= 3) {
+      await logAppEvent({
+        level: 'warn',
+        category: 'voice_ai',
+        event: 'voice_extract.local_fallback',
+        message: 'All configured cloud AI providers failed; used local transcript parser',
+        requestId,
+        userId: user.id,
+        actorEmail: user.email,
+        durationMs: Date.now() - startedAt,
+        metadata: {
+          preferredProvider,
+          groqConfigured,
+          geminiConfigured,
+          errors,
+        },
+      });
+
       return NextResponse.json({
         ok: true,
         providerUsed: 'local-fallback',
@@ -196,6 +334,23 @@ export async function POST(req: NextRequest) {
         product: extractProductLocallyFromTranscript(resolvedTranscript, categories),
       });
     }
+
+    await logAppEvent({
+      level: 'error',
+      category: 'voice_ai',
+      event: 'voice_extract.failed',
+      message: errors[0] || 'Voice AI extraction failed with no usable transcript',
+      requestId,
+      userId: user.id,
+      actorEmail: user.email,
+      durationMs: Date.now() - startedAt,
+      metadata: {
+        preferredProvider,
+        groqConfigured,
+        geminiConfigured,
+        errors,
+      },
+    });
 
     return NextResponse.json(
       {
@@ -207,10 +362,17 @@ export async function POST(req: NextRequest) {
       { status: 502 }
     );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Voice AI request failed';
-    return NextResponse.json(
-      { ok: false, error: formatCleanAiError(message) },
-      { status: 500 }
+    const message = formatCleanAiError(
+      error instanceof Error ? error.message : 'Voice AI request failed'
     );
+    await logAppEvent({
+      level: 'error',
+      category: 'voice_ai',
+      event: 'voice_extract.exception',
+      message,
+      requestId,
+      durationMs: Date.now() - startedAt,
+    });
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

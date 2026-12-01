@@ -3,6 +3,7 @@ import { read, utils } from 'xlsx';
 import { bulkCreateProducts } from '@/lib/actions/admin';
 import { getCategories } from '@/lib/actions/products';
 import { getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
+import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 
 export async function POST(req: NextRequest) {
   try {
@@ -174,6 +175,17 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      await logAppEvent({
+        level: 'info',
+        category: 'admin',
+        event: 'admin.bulk_upload.completed',
+        message: `Bulk uploaded ${result.created || 0} product(s)`,
+        requestId: createRequestId(),
+        userId: user.id,
+        actorEmail: user.email,
+        metadata: { created: result.created || 0, skippedRows: errors.length },
+      });
+
       return NextResponse.json({
         success: true,
         created: result.created || 0,
@@ -188,7 +200,13 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   } catch (error: any) {
-    console.error('Bulk upload error:', error);
+    await logAppEvent({
+      level: 'error',
+      category: 'admin',
+      event: 'admin.bulk_upload.failed',
+      message: error?.message || 'Failed to process Excel file',
+      requestId: createRequestId(),
+    });
     return NextResponse.json(
       { error: error.message || 'Failed to process Excel file' },
       { status: 500 }
