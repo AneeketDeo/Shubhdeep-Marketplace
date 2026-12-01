@@ -266,7 +266,7 @@ export async function downloadBillingEventInvoicePdf(
     customer: {
       name: customerEmail || 'Customer',
       phone: customerEmail || 'Account Holder',
-      address: 'Digital Plan / Subscription Billing — Shubhdeep Marketplace',
+      address: 'Digital Plan / Subscription Billing, Shubhdeep Marketplace',
     },
     items: [
       {

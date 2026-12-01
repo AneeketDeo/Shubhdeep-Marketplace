@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 export const metadata = {
-  title: 'Trust & Security Policy — Shubhdeep Enterprises',
+  title: 'Trust & Security Policy | Shubhdeep Enterprises',
   description:
     'How Shubhdeep Enterprises protects your account, personal information, and online payments on Shubhdeep Marketplace.',
 };
@@ -81,8 +81,8 @@ export default function SecurityPage() {
               Customer Privacy First
             </div>
             <p className="text-xs text-gray-700 leading-relaxed">
-              We collect only the details needed to fulfill your stationery orders—your name,
-              email, phone number, and delivery address—and never sell your information.
+              We collect only the details needed to fulfill your stationery orders (your name,
+              email, phone number, and delivery address) and never sell your information.
             </p>
           </div>
         </div>
@@ -138,7 +138,7 @@ export default function SecurityPage() {
             </li>
             <li>
               <strong className="text-gray-900">Invoices:</strong> When you download an invoice
-              PDF, it is created directly inside your browser on your device—no extra copy is
+              PDF, it is created directly inside your browser on your device, and no extra copy is
               saved on our servers.
             </li>
           </ul>

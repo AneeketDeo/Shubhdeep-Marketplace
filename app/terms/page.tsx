@@ -1,7 +1,7 @@
 import { LegalDocumentLayout } from '@/components/LegalDocumentLayout';
 
 export const metadata = {
-  title: 'Terms of Service — Shubhdeep Enterprises',
+  title: 'Terms of Service | Shubhdeep Enterprises',
   description:
     'Clear declaration of the terms governing use of Shubhdeep Marketplace, orders, online/COD payments, cancellations, and liability.',
 };
@@ -18,7 +18,7 @@ export default function TermsOfServicePage() {
         'Please sign in with accurate contact and delivery details so we can process and deliver your orders smoothly.',
         'Product prices, MRP discounts, and available stock are confirmed when your order is placed.',
         'You can cancel any pending order directly from your Orders page before it is shipped, or pay online later for Cash on Delivery orders.',
-        'Please use the website fairly and responsibly—do not attempt unauthorized access or fraudulent orders.',
+        'Please use the website fairly and responsibly, and do not attempt unauthorized access or fraudulent orders.',
       ]}
       changelog={[
         {

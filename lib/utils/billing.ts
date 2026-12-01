@@ -11,6 +11,7 @@ export interface BillingPlan {
   monthlyPrice: number;
   maxSeats: number;
   badge: string;
+  comingSoon?: boolean;
   features: string[];
 }
 
@@ -85,7 +86,8 @@ export const BILLING_PLANS: BillingPlan[] = [
     tagline: 'Built for students, parents, and frequent stationery buyers',
     monthlyPrice: 199,
     maxSeats: 2,
-    badge: 'Popular',
+    badge: 'Coming Soon',
+    comingSoon: true,
     features: [
       'Free priority local delivery across Pune on every order',
       'Up to 2 household/student buyer seats',
@@ -99,7 +101,8 @@ export const BILLING_PLANS: BillingPlan[] = [
     tagline: 'Designed for schools, coaching classes, and offices',
     monthlyPrice: 799,
     maxSeats: 5,
-    badge: 'Best Value',
+    badge: 'Coming Soon',
+    comingSoon: true,
     features: [
       'Up to 5 team buyer seats with Owner / Buyer / Viewer roles',
       'Priority bulk quotation & GST-ready PDF invoices',
@@ -148,7 +151,7 @@ export function validatePromoCode(
   if (!promo) {
     return {
       valid: false,
-      error: `Invalid promo code "${normalized}". Try SHUBH10, STUDENT50, or OFFICE15.`,
+      error: `Invalid or expired promo code "${normalized}". Please check your code and try again.`,
     };
   }
 

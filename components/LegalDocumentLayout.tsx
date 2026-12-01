@@ -58,7 +58,7 @@ export function LegalDocumentLayout({
       <header className="space-y-3">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-900 text-xs font-semibold">
           <Scale className="h-3.5 w-3.5" />
-          <span>Shubhdeep Enterprises — Legal &amp; Compliance</span>
+          <span>Shubhdeep Enterprises | Legal &amp; Compliance</span>
         </div>
         <h1 className="text-3xl md:text-4xl font-bold">{title}</h1>
         <p className="text-slate-600 dark:text-slate-300 text-sm md:text-base">

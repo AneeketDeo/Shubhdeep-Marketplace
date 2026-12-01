@@ -1,7 +1,7 @@
 import { LegalDocumentLayout } from '@/components/LegalDocumentLayout';
 
 export const metadata = {
-  title: 'Cookie Policy — Shubhdeep Enterprises',
+  title: 'Cookie Policy | Shubhdeep Enterprises',
   description:
     'Plain-language explanation of the essential cookies and device preferences used on Shubhdeep Marketplace, and how to control them.',
 };
@@ -15,7 +15,7 @@ export default function CookiePolicyPage() {
       currentVersion="1.1"
       activePath="/cookies"
       plainLanguageSummary={[
-        'We only use strictly necessary sign-in cookies and basic device preferences—zero advertising or tracking cookies.',
+        'We only use strictly necessary sign-in cookies and basic device preferences, with zero advertising or tracking cookies.',
         'Essential session cookies keep you signed in while browsing, adding to cart, and checking out.',
         'Your device remembers your shopping cart, light or dark display mode, and saved delivery address for faster checkout.',
         'You can clear or block cookies and browser storage anytime from your browser settings.',

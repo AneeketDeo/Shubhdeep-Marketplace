@@ -344,6 +344,10 @@ export async function changeBillingPlan(params: {
     return { error: 'Invalid plan selected.' };
   }
 
+  if (targetPlan.comingSoon) {
+    return { error: `${targetPlan.name} is coming soon and not available yet.` };
+  }
+
   if (targetPlan.id === 'standard') {
     const nextProfile: BillingProfile = {
       ...profile,

@@ -1,4 +1,4 @@
-# Production Readiness Checklist — Shubhdeep Enterprises
+# Production Readiness Checklist | Shubhdeep Enterprises
 
 Last audited: 2026-12-01
 
@@ -31,16 +31,16 @@ Last audited: 2026-12-01
 | --- | --- | --- |
 | **Payment method/s used** | Done | `/billing` allows adding, updating, setting default, and removing masked payment methods (UPI ID / Card last-4 & expiry; never stores CVV or full PAN), and enforces blocking removal of the last remaining method while a paid subscription is active. |
 | **History & PDF invoices** | Done | `/billing` lists all past orders and subscription charges with client-side PDF invoice download buttons (`downloadOrderInvoicePdf` & `downloadBillingEventInvoicePdf` via `jsPDF`). |
-| **Plan details & upgrade/change** | Done | Displays active plan (`Standard Pay-As-You-Go`, `Student & Home Plus` ₹199/mo, `School & Office Pro` ₹799/mo), features, pricing, next billing date, and an Upgrade / Change Plan switcher integrated with Razorpay Checkout. |
-| **Promo or discount code** | Done | Interactive promo code validator & saver on `/billing` (`SHUBH10`, `STUDENT50`, `OFFICE15`) with instant price calculation and removal toggle. |
+| **Plan details & upgrade/change** | Done | Displays current active plan (`Standard Pay-As-You-Go` Free Tier) with features, pricing, next billing date, and a plan comparison view marking higher paid tiers (`Student & Home Plus`, `School & Office Pro`) as **Coming Soon**. |
+| **Promo or discount code** | Done | Interactive promo code validator & saver on `/billing` with instant price calculation and removal toggle (without exposing sample codes on the UI). |
 | **Additional details (seats, roles & metrics)** | Done | Live buyer seat management (`Owner`, `Buyer`, `Viewer` roles within plan limits) plus real-time order metrics (Total Orders, Online vs COD count, Total Spend, PDF Invoices ready). |
-| **Next payment** | Done | Dedicated Next Payment card showing scheduled upcoming amount (with promo discount), billing date, and default payment method—or paused/pay-as-you-go status when inactive. |
+| **Next payment** | Done | Dedicated Next Payment card showing scheduled upcoming amount (with promo discount), billing date, and default payment method, or paused/pay-as-you-go status when inactive. |
 | **Cancel subscription** | Done | Clear Cancel Subscription section on `/billing` with confirmation prompt that immediately stops future recurring subscription renewals. |
 
 ## Operational & Payment Go-Live Status
 
 - [x] **Security Headers & `security.txt`**: Active & verified (`21/21` checks passed, including `/billing` `307` unauthenticated protection).
-- [x] **Automated Unit, Integration & Security Suite**: `38/38` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
-- [ ] **Razorpay Live Mode**: **In Test Mode (Live Website Under Review)** — Test Mode checkout & signature verification (`success@razorpay` / `4111 1111 1111 1111`) active while Razorpay reviews the submitted live site link. Switch to `rzp_live_...` keys & redeploy once approved.
+- [x] **Automated Unit, Integration & Security Suite**: `39/39` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [ ] **Razorpay Live Mode**: **In Test Mode (Live Website Under Review)** (Test Mode checkout & signature verification `success@razorpay` / `4111 1111 1111 1111` active while Razorpay reviews the submitted live site link; switch to `rzp_live_...` keys & redeploy once approved).
 - [ ] **Supabase Migration (`supabase/migration.sql`)**: Ensure executed once in Supabase SQL Editor (`orders_status_check`, `products.mrp`, `settings`, `pg_trgm`, `contact_messages`, `billing_profiles`).
-- [ ] **Contact Email Transport (`RESEND_API_KEY`)**: Optional — currently using strict validation + `mailto:` & WhatsApp fallback until `RESEND_API_KEY` is set.
+- [ ] **Contact Email Transport (`RESEND_API_KEY`)**: Optional, currently using strict validation + `mailto:` & WhatsApp fallback until `RESEND_API_KEY` is set.

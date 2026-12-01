@@ -120,7 +120,7 @@ export function BillingClient({
     profile.subscriptionStatus === 'active' && profile.planId !== 'standard';
 
   const formatDate = (iso?: string | null) => {
-    if (!iso) return '—';
+    if (!iso) return '-';
     return new Date(iso).toLocaleDateString('en-IN', {
       year: 'numeric',
       month: 'short',
@@ -254,6 +254,10 @@ export function BillingClient({
 
   const handleSelectPlan = async (targetPlanId: BillingPlanId) => {
     const plan = getPlanById(targetPlanId);
+    if (plan.comingSoon) {
+      showToast(`${plan.name} is coming soon!`, { type: 'info' });
+      return;
+    }
     const pricing = calculatePlanBillingTotal(plan.monthlyPrice, profile.promoCode);
     setPlanBusyId(targetPlanId);
 
@@ -599,7 +603,7 @@ export function BillingClient({
             <div>
               <h2 className="text-xl font-bold text-gray-900">Choose Your Billing Plan</h2>
               <p className="text-sm text-gray-600">
-                Compare plans and switch immediately. Paid upgrades use secure Razorpay verification.
+                Compare available plans. Paid tier upgrades are marked Coming Soon.
               </p>
             </div>
             <button
@@ -629,8 +633,14 @@ export function BillingClient({
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-900">
-                        {plan.badge}
+                      <span
+                        className={`text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full ${
+                          plan.comingSoon
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-indigo-100 text-indigo-900'
+                        }`}
+                      >
+                        {plan.comingSoon ? 'Coming Soon' : plan.badge}
                       </span>
                       {isCurrent && (
                         <span className="text-xs font-bold text-emerald-700">Current</span>
@@ -647,7 +657,7 @@ export function BillingClient({
                       </p>
                       {pricing.discountAmount > 0 && (
                         <p className="text-xs text-emerald-700 font-medium">
-                          Original ₹{plan.monthlyPrice} — saving ₹{pricing.discountAmount.toFixed(0)}
+                          Original ₹{plan.monthlyPrice} (saving ₹{pricing.discountAmount.toFixed(0)})
                         </p>
                       )}
                     </div>
@@ -663,10 +673,10 @@ export function BillingClient({
 
                   <button
                     type="button"
-                    disabled={isCurrent || planBusyId !== null}
+                    disabled={isCurrent || Boolean(plan.comingSoon) || planBusyId !== null}
                     onClick={() => handleSelectPlan(plan.id)}
                     className={`w-full py-2.5 px-4 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-1.5 ${
-                      isCurrent
+                      isCurrent || plan.comingSoon
                         ? 'bg-gray-200 text-gray-600 cursor-not-allowed'
                         : 'bg-indigo-900 text-white hover:bg-indigo-800 disabled:bg-gray-400'
                     }`}
@@ -674,9 +684,11 @@ export function BillingClient({
                     {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                     {isCurrent
                       ? 'Active Plan'
-                      : plan.monthlyPrice === 0
-                        ? 'Switch to Free Plan'
-                        : `Select ${plan.name}`}
+                      : plan.comingSoon
+                        ? 'Coming Soon'
+                        : plan.monthlyPrice === 0
+                          ? 'Switch to Free Plan'
+                          : `Select ${plan.name}`}
                   </button>
                 </div>
               );
@@ -932,7 +944,7 @@ export function BillingClient({
                 type="text"
                 value={promoInput}
                 onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                placeholder="Enter code (e.g. SHUBH10)"
+                placeholder="Enter promo code"
                 className="flex-1 px-3.5 py-2 border border-gray-300 rounded-xl bg-white text-sm text-gray-900 uppercase"
               />
               <button
@@ -963,18 +975,9 @@ export function BillingClient({
               </button>
             </div>
           ) : (
-            <div className="bg-slate-50 border border-gray-200 rounded-xl p-3.5 text-xs text-gray-600 space-y-1">
-              <p className="font-semibold text-gray-800">Available Promo Deals:</p>
-              <p>
-                <code>SHUBH10</code> — 10% off monthly plans
-              </p>
-              <p>
-                <code>STUDENT50</code> — Flat ₹50 off paid plans
-              </p>
-              <p>
-                <code>OFFICE15</code> — 15% off Office Pro
-              </p>
-            </div>
+            <p className="text-xs text-gray-500">
+              Have a promo or discount code? Enter it above and click Apply.
+            </p>
           )}
         </section>
       </div>
@@ -988,7 +991,7 @@ export function BillingClient({
             </div>
             <div>
               <h2 className="text-xl font-bold text-gray-900">
-                Additional Billing Details — Seats, Roles &amp; Usage
+                Additional Billing Details: Seats, Roles &amp; Usage
               </h2>
               <p className="text-xs text-gray-500">
                 Real-time account spend metrics and authorized buyers for your plan

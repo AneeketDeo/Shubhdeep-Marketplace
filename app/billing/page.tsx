@@ -8,7 +8,7 @@ import { BillingClient } from '@/components/BillingClient';
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Billing & Subscriptions — Shubhdeep Marketplace',
+  title: 'Billing & Subscriptions | Shubhdeep Marketplace',
   description:
     'Manage saved payment methods, subscription plans, promo codes, buyer seats, and PDF invoices.',
 };

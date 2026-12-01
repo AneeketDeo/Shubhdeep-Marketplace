@@ -220,7 +220,7 @@ export default function ContactPage() {
                 <>
                   <p className="font-semibold text-emerald-900">Inquiry Prepared!</p>
                   <p className="text-sm text-emerald-800">
-                    Direct email server delivery is not configured yet—click below to send
+                    Direct email server delivery is not configured yet. Click below to send
                     directly via your Email app or WhatsApp to{' '}
                     <strong>{STORE_EMAIL}</strong> /{' '}
                     <strong>{STORE_PHONE_SECONDARY}</strong>.

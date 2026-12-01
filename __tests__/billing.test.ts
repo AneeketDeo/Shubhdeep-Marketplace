@@ -34,10 +34,11 @@ vi.mock('next/cache', () => ({
 import {
   applyBillingPromoCode,
   cancelSubscription,
+  changeBillingPlan,
   removePaymentMethod,
 } from '@/lib/actions/billing';
 
-describe('Billing Checklist — Plans, Promos, Guardrails & Metrics', () => {
+describe('Billing Checklist: Plans, Promos, Guardrails & Metrics', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -249,5 +250,36 @@ describe('Billing Checklist — Plans, Promos, Guardrails & Metrics', () => {
     expect(cancelled.error).toBeUndefined();
     expect(cancelled.profile?.subscriptionStatus).toBe('cancelled');
     expect(upsertMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks paid tier plans as Coming Soon and blocks activating them while free tier is available', async () => {
+    const standard = BILLING_PLANS.find((p) => p.id === 'standard');
+    const studentPlus = BILLING_PLANS.find((p) => p.id === 'student_plus');
+    const officePro = BILLING_PLANS.find((p) => p.id === 'office_pro');
+
+    expect(standard?.comingSoon).toBeFalsy();
+    expect(studentPlus?.comingSoon).toBe(true);
+    expect(studentPlus?.badge).toBe('Coming Soon');
+    expect(officePro?.comingSoon).toBe(true);
+    expect(officePro?.badge).toBe('Coming Soon');
+
+    const badPromo = validatePromoCode('FAKECODE', 199);
+    expect(badPromo.valid).toBe(false);
+    expect(badPromo.error).not.toContain('SHUBH10');
+
+    mocks.getCurrentUserMock.mockResolvedValue({
+      id: 'user-1',
+      email: 'buyer@example.com',
+    });
+    mocks.adminFromMock.mockReturnValue({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+        }),
+      }),
+    });
+
+    const upgradeBlocked = await changeBillingPlan({ planId: 'student_plus' });
+    expect(upgradeBlocked.error).toContain('coming soon');
   });
 });

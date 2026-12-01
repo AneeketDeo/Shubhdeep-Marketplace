@@ -1,7 +1,7 @@
 import { LegalDocumentLayout } from '@/components/LegalDocumentLayout';
 
 export const metadata = {
-  title: 'Privacy Policy — Shubhdeep Enterprises',
+  title: 'Privacy Policy | Shubhdeep Enterprises',
   description:
     'Clear declaration of what personal information Shubhdeep Enterprises collects, how it is used, how long it is kept, and how to request deletion.',
 };

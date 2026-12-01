@@ -5,7 +5,7 @@ import { Footer } from "@/components/Footer";
 import { Providers } from "@/components/Providers";
 
 export const metadata: Metadata = {
-  title: "Shubhdeep Marketplace — Quality Stationery & Office Supplies",
+  title: "Shubhdeep Marketplace | Quality Stationery & Office Supplies",
   description:
     "Your trusted online marketplace for notebooks, pens, art supplies, school kits, and office essentials.",
   icons: {
