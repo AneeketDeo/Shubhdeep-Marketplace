@@ -104,4 +104,34 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
     expect(layoutContent).toContain('shubhdeepenterprise@gmail.com');
     expect(layoutContent).toContain('Version History');
   });
+
+  it('implements Footer checklist elements (brand home link, legal links, trust badges, partners, payment methods, contact, back-to-top, zero em dashes)', () => {
+    const footerContent = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'Footer.tsx'),
+      'utf8'
+    );
+    const backToTopContent = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'BackToTopButton.tsx'),
+      'utf8'
+    );
+
+    expect(footerContent).toContain('href="/"');
+    expect(footerContent).toContain('href="/privacy"');
+    expect(footerContent).toContain('href="/terms"');
+    expect(footerContent).toContain('href="/cookies"');
+    expect(footerContent).toContain('href="/security"');
+    expect(footerContent).toContain('href="/.well-known/security.txt"');
+    expect(footerContent).toContain('9922914315');
+    expect(footerContent).toContain('9822438092');
+    expect(footerContent).toContain('https://wa.me/919822438092');
+    expect(footerContent).toContain('shubhdeepenterprise@gmail.com');
+    expect(footerContent).toContain('PCI-DSS Level 1');
+    expect(footerContent).toContain('Razorpay');
+    expect(footerContent).toContain('Supabase');
+    expect(footerContent).toContain('Vercel');
+    expect(footerContent).toContain('<PaymentBadges variant="dark" />');
+    expect(footerContent).toContain('<BackToTopButton />');
+    expect(backToTopContent).toContain('window.scrollTo');
+    expect(footerContent).not.toMatch(/\u2014|&mdash;/);
+  });
 });

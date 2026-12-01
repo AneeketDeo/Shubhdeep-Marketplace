@@ -50,10 +50,28 @@ Last audited: 2026-12-01
 | **Checkout button** | Done | Prominent **Proceed to Checkout** button with live post-discount total linking straight into `/checkout`. |
 | **Suggested add-ons** | Done | Live complementary stationery suggestions served via `GET /api/products/addons` (`getSuggestedAddOns`) with one-click Add-to-Cart cards. |
 
+## Footer Checklist Status
+
+| Item | Status | Implemented in Website / Repo |
+| --- | --- | --- |
+| **Size and responsiveness** | Done | Full-width `w-full` dark footer with `container mx-auto px-4` and responsive `grid-cols-1 sm:grid-cols-2 lg:grid-cols-4` layout in `components/Footer.tsx`. |
+| **Style** | Done | High-contrast deep slate (`bg-slate-950`) with `border-t-4 border-amber-500/80` and amber section headers separating footer clearly from both light and dark page bodies. |
+| **Content links** | Done | Interactive Shop & Account links (`/category/all`, `/cart`, `/orders`, `/billing`, `/contact`) with hover and underline states. |
+| **Legal and compliance links** | Done | Complete Legal & Compliance column and bottom bar linking to `/privacy`, `/terms`, `/cookies`, `/security`, and `/.well-known/security.txt`. |
+| **Logo or name of business** | Done | Clickable logo, store title (`Shubhdeep Marketplace`), and tagline linking directly back to `/` homepage. |
+| **Hierarchy and layout** | Done | Balanced 4-column top grid (Brand/Channels, Shop & Account, Legal & Compliance, Store & Support) above a Trust/Partners/Payments band and bottom copyright/utility bar. |
+| **Social media** | Done | Official WhatsApp (`9822438092`), Google Maps Store Profile, and Email channels in the Connect With Us row. (Add Instagram/YouTube links when official accounts launch.) |
+| **Mobile app download actions** | N/A (Web App) | Not applicable because Shubhdeep Marketplace operates as a mobile-responsive web application with no iOS/Android app store binaries. |
+| **Regulatory and trust certifications** | Done | Interactive `PCI-DSS Level 1 Checkout (Razorpay)`, `HTTPS / TLS Encrypted`, and `India Data Residency (Mumbai)` assurance pills linking to `/security`. |
+| **Back to top button** | Done | Smooth-scrolling `BackToTopButton` rendered in the bottom footer utility bar. |
+| **Contact methods** | Done | Email (`shubhdeepenterprise@gmail.com`), dual phones (`9922914315`, `9822438092`), WhatsApp quick link, Google Maps store address, and business hours. |
+| **Partner logos** | Done | Technology & Payment Partners strip featuring inline SVG logos for `Razorpay`, `Supabase`, and `Vercel`. |
+| **Accepted payment methods** | Done | Reused `PaymentBadges` (`variant="dark"`) displaying `UPI`, `VISA`, `Mastercard`, `RuPay`, `Razorpay`, and `Cash on Delivery`. |
+
 ## Operational & Payment Go-Live Status
 
 - [x] **Security Headers & `security.txt`**: Active & verified (`21/21` checks passed, including `/billing` `307` unauthenticated protection).
-- [x] **Automated Unit, Integration & Security Suite**: `41/41` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [x] **Automated Unit, Integration & Security Suite**: `42/42` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
 - [ ] **Razorpay Live Mode**: **In Test Mode (Live Website Under Review)** (Test Mode checkout & signature verification `success@razorpay` / `4111 1111 1111 1111` active while Razorpay reviews the submitted live site link; switch to `rzp_live_...` keys & redeploy once approved).
 - [ ] **Supabase Migration (`supabase/migration.sql`)**: Ensure executed once in Supabase SQL Editor (`orders_status_check`, `products.mrp`, `settings`, `pg_trgm`, `contact_messages`, `billing_profiles`).
 - [ ] **Contact Email Transport (`RESEND_API_KEY`)**: Optional, currently using strict validation + `mailto:` & WhatsApp fallback until `RESEND_API_KEY` is set.
