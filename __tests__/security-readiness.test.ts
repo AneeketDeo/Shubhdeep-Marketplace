@@ -105,7 +105,7 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
     expect(layoutContent).toContain('Version History');
   });
 
-  it('implements Footer checklist elements (brand home link, legal links, trust badges, partners, payment methods, contact, back-to-top, zero em dashes)', () => {
+  it('implements clean Footer checklist elements (brand home link, legal links, contact/connect section, back-to-top, zero em dashes)', () => {
     const footerContent = fs.readFileSync(
       path.join(process.cwd(), 'components', 'Footer.tsx'),
       'utf8'
@@ -125,12 +125,11 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
     expect(footerContent).toContain('9822438092');
     expect(footerContent).toContain('https://wa.me/919822438092');
     expect(footerContent).toContain('shubhdeepenterprise@gmail.com');
-    expect(footerContent).toContain('PCI-DSS Level 1');
-    expect(footerContent).toContain('Razorpay');
-    expect(footerContent).toContain('Supabase');
-    expect(footerContent).toContain('Vercel');
-    expect(footerContent).toContain('<PaymentBadges variant="dark" />');
+    expect(footerContent).toContain('Connect With Us');
     expect(footerContent).toContain('<BackToTopButton />');
+    expect(footerContent).not.toContain('Technology &amp; Payment Partners');
+    expect(footerContent).not.toContain('<PaymentBadges');
+    expect(footerContent).not.toContain('PCI-DSS Level 1');
     expect(backToTopContent).toContain('window.scrollTo');
     expect(footerContent).not.toMatch(/\u2014|&mdash;/);
   });
