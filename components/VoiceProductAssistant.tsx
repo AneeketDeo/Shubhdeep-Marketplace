@@ -185,6 +185,88 @@ export function VoiceProductAssistant({
     setStatusMessage(null);
     audioChunksRef.current = [];
 
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      const msg =
+        'Microphone access requires a secure HTTPS connection (or localhost). Please open this page over HTTPS.';
+      setStatusMessage({ type: 'error', text: msg });
+      showToast(msg, { type: 'error' });
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      const msg =
+        'Your browser does not support microphone capture. You can still type dictation below.';
+      setStatusMessage({ type: 'error', text: msg });
+      showToast(msg, { type: 'error' });
+      return;
+    }
+
+    // Request microphone permission FIRST directly inside the user click handler
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      const errName = err instanceof DOMException ? err.name : '';
+      let msg =
+        'Microphone access was denied or unavailable. Please allow microphone permission in your browser site settings and try again.';
+      if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        msg = 'No microphone device was found on your computer.';
+      } else if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        msg =
+          'Microphone permission is blocked. Click the lock/tune icon in your browser address bar, set Microphone to Allow, and retry.';
+      } else if (err instanceof Error && err.message) {
+        msg = `Microphone error: ${err.message}`;
+      }
+      setStatusMessage({ type: 'error', text: msg });
+      showToast(msg, { type: 'error' });
+      return;
+    }
+
+    try {
+      mediaStreamRef.current = stream;
+      const mimeType =
+        typeof MediaRecorder !== 'undefined' &&
+        MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : undefined;
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (evt) => {
+        if (evt.data && evt.data.size > 0) {
+          audioChunksRef.current.push(evt.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const blob =
+          audioChunksRef.current.length > 0
+            ? new Blob(audioChunksRef.current, {
+                type: recorder.mimeType || 'audio/webm',
+              })
+            : undefined;
+        stream.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        void runExtraction(blob);
+      };
+
+      recorder.start(250);
+      setListening(true);
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+      const msg =
+        err instanceof Error
+          ? `Unable to start audio recorder: ${err.message}`
+          : 'Unable to start audio recorder.';
+      setStatusMessage({ type: 'error', text: msg });
+      showToast(msg, { type: 'error' });
+      return;
+    }
+
+    // Start live Web Speech API captions alongside MediaRecorder if available
     const SpeechCtor =
       typeof window !== 'undefined'
         ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
@@ -210,59 +292,8 @@ export function VoiceProductAssistant({
         rec.start();
         speechRecRef.current = rec;
       } catch {
-        // Fallback solely to MediaRecorder
+        // Live caption preview is optional; MediaRecorder audio still works cleanly
       }
-    }
-
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaStreamRef.current = stream;
-        const recorder = new MediaRecorder(stream);
-        mediaRecorderRef.current = recorder;
-
-        recorder.ondataavailable = (evt) => {
-          if (evt.data && evt.data.size > 0) {
-            audioChunksRef.current.push(evt.data);
-          }
-        };
-
-        recorder.onstop = () => {
-          const blob =
-            audioChunksRef.current.length > 0
-              ? new Blob(audioChunksRef.current, {
-                  type: recorder.mimeType || 'audio/webm',
-                })
-              : undefined;
-          stream.getTracks().forEach((t) => t.stop());
-          mediaStreamRef.current = null;
-          void runExtraction(blob);
-        };
-
-        recorder.start();
-        setListening(true);
-        return;
-      } catch (err) {
-        if (!speechRecRef.current) {
-          setStatusMessage({
-            type: 'error',
-            text:
-              err instanceof Error
-                ? `Microphone access denied or unavailable: ${err.message}`
-                : 'Microphone unavailable. You can still type dictation below.',
-          });
-          return;
-        }
-      }
-    }
-
-    if (speechRecRef.current) {
-      setListening(true);
-    } else {
-      setStatusMessage({
-        type: 'error',
-        text: 'Microphone recording is not supported in this browser. Type your product description below.',
-      });
     }
   };
 

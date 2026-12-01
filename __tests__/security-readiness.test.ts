@@ -18,6 +18,11 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
     expect(keys).toContain('X-Frame-Options');
     expect(keys).toContain('Referrer-Policy');
     expect(keys).toContain('Permissions-Policy');
+
+    const permPolicy = headerRules[0].headers.find(
+      (h: { key: string; value: string }) => h.key === 'Permissions-Policy'
+    );
+    expect(permPolicy?.value).toContain('microphone=(self)');
   });
 
   it('publishes valid RFC 9116 /.well-known/security.txt with store contact email', () => {

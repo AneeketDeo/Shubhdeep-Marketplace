@@ -71,8 +71,13 @@ try {
 }
 
 // 3. Live HTTP Security Probe against built production server
-const nextBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-const serverProc = spawn(nextBin, ['next', 'start', '-p', String(PORT)], {
+const nextBin = path.join(
+  ROOT,
+  'node_modules',
+  '.bin',
+  process.platform === 'win32' ? 'next.cmd' : 'next'
+);
+const serverProc = spawn(nextBin, ['start', '-p', String(PORT)], {
   cwd: ROOT,
   stdio: 'ignore',
   shell: process.platform === 'win32',
