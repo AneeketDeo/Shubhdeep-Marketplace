@@ -51,7 +51,7 @@ export async function getProducts(filters?: {
     .from('products')
     .select('*, category:categories(*)');
 
-  if (!filters?.includeOutOfStock || filters?.inStockOnly) {
+  if (filters?.inStockOnly) {
     query = query.gt('stock', 0);
   }
 
@@ -112,7 +112,6 @@ const getCachedSearchCatalog = unstable_cache(
     const { data, error } = await supabase
       .from('products')
       .select('*, category:categories(id, name, created_at)')
-      .gt('stock', 0)
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -158,7 +157,6 @@ export async function getFeaturedProducts(): Promise<Product[]> {
   const { data, error } = await supabase
     .from('products')
     .select('*, category:categories(*)')
-    .gt('stock', 0)
     .order('created_at', { ascending: false })
     .limit(8);
 
@@ -181,7 +179,6 @@ export async function getRelatedProducts(
     .select('*, category:categories(*)')
     .eq('category_id', categoryId)
     .neq('id', productId)
-    .gt('stock', 0)
     .limit(4);
 
   if (error) {

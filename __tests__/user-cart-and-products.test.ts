@@ -146,5 +146,32 @@ describe('User Side — MRP Discount & Product Filters', () => {
     expect(results.map((r) => r.id)).toEqual(['3', '2']);
     expect(chain.gte).toHaveBeenCalledWith('price', 10);
     expect(chain.lte).toHaveBeenCalledWith('price', 500);
+    expect(chain.gt).not.toHaveBeenCalledWith('stock', 0);
+  });
+
+  it('includes out-of-stock products by default and only filters stock when inStockOnly is true', async () => {
+    const sampleProducts = [
+      { id: '1', title: 'Available Pen', price: 20, stock: 5 },
+      { id: '2', title: 'Empty Pen', price: 20, stock: 0 },
+    ];
+
+    const chain: Record<string, any> = {
+      select: vi.fn(() => chain),
+      gt: vi.fn(() => chain),
+      eq: vi.fn(() => chain),
+      gte: vi.fn(() => chain),
+      lte: vi.fn(() => chain),
+      order: vi.fn(() => chain),
+      then: (resolve: (val: unknown) => void) =>
+        resolve({ data: sampleProducts, error: null }),
+    };
+    mockFrom.mockReturnValue(chain);
+
+    const all = await getProducts();
+    expect(all).toHaveLength(2);
+    expect(chain.gt).not.toHaveBeenCalledWith('stock', 0);
+
+    await getProducts({ inStockOnly: true });
+    expect(chain.gt).toHaveBeenCalledWith('stock', 0);
   });
 });

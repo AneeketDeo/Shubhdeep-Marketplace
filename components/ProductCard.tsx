@@ -86,10 +86,16 @@ export function ProductCard({ product }: ProductCardProps) {
               {discountPct}% OFF
             </span>
           )}
-          {product.stock > 0 && product.stock <= 5 && (
-            <span className="absolute top-3 right-3 bg-amber-100 text-amber-900 text-[11px] font-semibold px-2 py-0.5 rounded-full">
-              Only {product.stock} left
+          {product.stock <= 0 ? (
+            <span className="absolute top-3 right-3 bg-red-100 text-red-800 border border-red-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+              Out of Stock
             </span>
+          ) : (
+            product.stock <= 5 && (
+              <span className="absolute top-3 right-3 bg-amber-100 text-amber-900 text-[11px] font-semibold px-2 py-0.5 rounded-full">
+                Only {product.stock} left
+              </span>
+            )
           )}
         </div>
 
@@ -139,7 +145,7 @@ export function ProductCard({ product }: ProductCardProps) {
                 <>
                   <ShoppingCart className="h-4 w-4" />
                   <span>
-                    {product.stock === 0
+                    {product.stock <= 0
                       ? 'Out of Stock'
                       : remainingStock === 0
                       ? 'Max Stock in Cart'

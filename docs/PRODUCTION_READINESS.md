@@ -70,8 +70,9 @@ Last audited: 2026-12-01
 
 ## Operational & Payment Go-Live Status
 
-- [x] **Security Headers & `security.txt`**: Active & verified (`21/21` checks passed, including `/billing` `307` unauthenticated protection).
-- [x] **Automated Unit, Integration & Security Suite**: `42/42` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [x] **Security Headers & `security.txt`**: Active & verified (`22/22` checks passed, including `/billing` `307` and `/api/admin/products/voice-extract` `401` unauthenticated protection).
+- [x] **Automated Unit, Integration & Security Suite**: `46/46` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [ ] **Admin Voice AI Keys (`GROQ_API_KEY` / `GEMINI_API_KEY`)**: Configured placeholders in `.env` and `.env.example` for the Admin Add Product Voice Assistant (`/admin/products/new`); paste your real Groq or Gemini key into `.env` (and Vercel Environment Variables).
 - [ ] **Razorpay Live Mode**: **In Test Mode (Live Website Under Review)** (Test Mode checkout & signature verification `success@razorpay` / `4111 1111 1111 1111` active while Razorpay reviews the submitted live site link; switch to `rzp_live_...` keys & redeploy once approved).
 - [ ] **Supabase Migration (`supabase/migration.sql`)**: Ensure executed once in Supabase SQL Editor (`orders_status_check`, `products.mrp`, `settings`, `pg_trgm`, `contact_messages`, `billing_profiles`).
 - [ ] **Contact Email Transport (`RESEND_API_KEY`)**: Optional, currently using strict validation + `mailto:` & WhatsApp fallback until `RESEND_API_KEY` is set.

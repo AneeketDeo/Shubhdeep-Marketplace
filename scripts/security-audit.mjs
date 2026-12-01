@@ -43,7 +43,7 @@ for (const file of sourceFiles) {
     evalCalls++;
   }
   if (src.startsWith("'use client'") || src.startsWith('"use client"')) {
-    if (/SUPABASE_SERVICE_ROLE_KEY|RAZORPAY_KEY_SECRET|RESEND_API_KEY/.test(src)) {
+    if (/SUPABASE_SERVICE_ROLE_KEY|RAZORPAY_KEY_SECRET|RESEND_API_KEY|GROQ_API_KEY|GEMINI_API_KEY/.test(src)) {
       clientServerSecrets++;
     }
   }
@@ -147,6 +147,13 @@ try {
       body: new FormData(),
     });
     record('API Auth: Unauthenticated POST /api/admin/products/bulk-upload', bulkPost.status === 401, `HTTP ${bulkPost.status}`);
+
+    const voicePost = await fetch(`http://localhost:${PORT}/api/admin/products/voice-extract`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript: 'Pen 20 rupees' }),
+    });
+    record('API Auth: Unauthenticated POST /api/admin/products/voice-extract', voicePost.status === 401, `HTTP ${voicePost.status}`);
 
     const badContact = await fetch(`http://localhost:${PORT}/api/contact`, {
       method: 'POST',

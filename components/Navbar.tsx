@@ -201,9 +201,16 @@ export function Navbar() {
                               </p>
                             )}
                           </div>
-                          <span className="text-sm font-bold text-indigo-900">
-                            ₹{Number(item.price).toFixed(2)}
-                          </span>
+                          <div className="text-right flex-shrink-0">
+                            <span className="text-sm font-bold text-indigo-900 block">
+                              ₹{Number(item.price).toFixed(2)}
+                            </span>
+                            {item.stock <= 0 && (
+                              <span className="text-[10px] font-semibold text-red-600">
+                                Out of stock
+                              </span>
+                            )}
+                          </div>
                         </Link>
                       </li>
                     ))}

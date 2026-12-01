@@ -10,6 +10,8 @@ import { Product, Category } from '@/lib/types/database';
 import { createProduct, updateProduct } from '@/lib/actions/admin';
 import { createClient } from '@/lib/supabase/client';
 import { useAppAuth } from '@/components/Providers';
+import { VoiceProductAssistant } from '@/components/VoiceProductAssistant';
+import { ExtractedProductFields } from '@/lib/utils/voiceProductAi';
 
 const productSchema = z
   .object({
@@ -46,6 +48,7 @@ export function ProductForm({ product, categories }: ProductFormProps) {
     register,
     handleSubmit,
     watch,
+    setValue,
     formState: { errors },
   } = useForm<ProductFormData>({
     resolver: zodResolver(productSchema),
@@ -153,11 +156,39 @@ export function ProductForm({ product, categories }: ProductFormProps) {
     }
   };
 
+  const applyVoiceFields = (fields: ExtractedProductFields) => {
+    if (fields.title) {
+      setValue('title', fields.title, { shouldValidate: true, shouldDirty: true });
+    }
+    if (fields.description) {
+      setValue('description', fields.description, { shouldValidate: true, shouldDirty: true });
+    }
+    if (fields.price !== undefined) {
+      setValue('price', fields.price, { shouldValidate: true, shouldDirty: true });
+    }
+    if (fields.mrp !== undefined) {
+      setValue('mrp', fields.mrp, { shouldValidate: true, shouldDirty: true });
+    }
+    if (fields.stock !== undefined) {
+      setValue('stock', fields.stock, { shouldValidate: true, shouldDirty: true });
+    }
+    if (fields.category_id) {
+      setValue('category_id', fields.category_id, { shouldValidate: true, shouldDirty: true });
+    }
+  };
+
   return (
-    <form
-      onSubmit={handleSubmit(onSubmit)}
-      className="max-w-2xl bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm space-y-6"
-    >
+    <div>
+      {!product && (
+        <VoiceProductAssistant
+          categories={categories}
+          onApplyFields={applyVoiceFields}
+        />
+      )}
+      <form
+        onSubmit={handleSubmit(onSubmit)}
+        className="max-w-2xl bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm space-y-6"
+      >
       <div>
         <label className="block text-sm font-medium mb-1 text-gray-900">Title</label>
         <input
@@ -299,5 +330,6 @@ export function ProductForm({ product, categories }: ProductFormProps) {
         </button>
       </div>
     </form>
+    </div>
   );
 }

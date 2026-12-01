@@ -31,7 +31,13 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
 
   it('does not expose server-only secret env vars in client components', () => {
     const clientDirs = ['components', 'app'].map((d) => path.join(process.cwd(), d));
-    const forbidden = ['SUPABASE_SERVICE_ROLE_KEY', 'RAZORPAY_KEY_SECRET', 'RESEND_API_KEY'];
+    const forbidden = [
+      'SUPABASE_SERVICE_ROLE_KEY',
+      'RAZORPAY_KEY_SECRET',
+      'RESEND_API_KEY',
+      'GROQ_API_KEY',
+      'GEMINI_API_KEY',
+    ];
 
     function walk(dir: string): string[] {
       const entries = fs.readdirSync(dir, { withFileTypes: true });
