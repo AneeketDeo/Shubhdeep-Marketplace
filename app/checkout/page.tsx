@@ -13,6 +13,7 @@ import { useAppAuth } from '@/components/Providers';
 import { ProcessingModal } from '@/components/ProcessingModal';
 import { PaymentBadges } from '@/components/PaymentBadges';
 import { formatVariantLabel } from '@/lib/utils/variants';
+import { calculateShippingCost } from '@/lib/utils/shipping';
 import Script from 'next/script';
 import { Lock } from 'lucide-react';
 
@@ -37,16 +38,19 @@ export default function CheckoutPage() {
     getMrpTotal,
     clearCart,
   } = useCartStore();
-  const { user, authLoading, showToast } = useAppAuth();
+  const {
+    user,
+    authLoading,
+    priorOrderCount,
+    shippingStatusLoading,
+    refreshShippingStatus,
+    showToast,
+  } = useAppAuth();
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
   const [loading, setLoading] = useState(false);
   const [razorpayEnabled, setRazorpayEnabled] = useState(true);
-  const [shippingInfo, setShippingInfo] = useState<{
-    isFirstOrderFree: boolean;
-    shippingFee: number;
-  }>({ isFirstOrderFree: true, shippingFee: 0 });
   const [processingPopup, setProcessingPopup] = useState<{
     open: boolean;
     title: string;
@@ -83,24 +87,6 @@ export default function CheckoutPage() {
       isMounted = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!mounted || !user) return;
-    let active = true;
-    fetch('/api/orders/shipping-status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        setShippingInfo({
-          isFirstOrderFree: Boolean(data.isFirstOrderFree),
-          shippingFee: Number(data.shippingFee ?? 49),
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [mounted, user]);
 
   useEffect(() => {
     try {
@@ -152,7 +138,15 @@ export default function CheckoutPage() {
       let razorpaySignature: string | undefined;
 
       if (paymentMethod === 'razorpay') {
-        const payableTotal = Math.round((getFinalTotal() + shippingInfo.shippingFee) * 100) / 100;
+        const latestPriorCount =
+          priorOrderCount === null
+            ? (await refreshShippingStatus(user.id)) ?? 0
+            : priorOrderCount;
+        const authoritativeShipping = calculateShippingCost(
+          latestPriorCount,
+          getFinalTotal()
+        ).shippingFee;
+        const payableTotal = Math.round((getFinalTotal() + authoritativeShipping) * 100) / 100;
         const paymentResult = await runRazorpayCheckoutFlow({
           amount: payableTotal,
           customerName: data.full_name,
@@ -210,6 +204,7 @@ export default function CheckoutPage() {
       }
 
       clearCart();
+      refreshShippingStatus(user.id).catch(() => {});
       showToast('Order placed successfully!', { type: 'success' });
       router.push(`/success?orderId=${result.orderId}`);
     } catch (error: any) {
@@ -265,7 +260,9 @@ export default function CheckoutPage() {
   const subtotal = getTotal();
   const promoDiscount = getDiscountAmount();
   const discountedSubtotal = getFinalTotal();
-  const shippingFee = shippingInfo.shippingFee;
+  const shippingResolved = priorOrderCount !== null || !shippingStatusLoading;
+  const shippingCalc = calculateShippingCost(priorOrderCount ?? 0, discountedSubtotal);
+  const shippingFee = shippingCalc.shippingFee;
   const total = Math.round((discountedSubtotal + shippingFee) * 100) / 100;
   const mrpTotal = getMrpTotal();
   const savings = Math.max(0, mrpTotal - subtotal);
@@ -431,9 +428,11 @@ export default function CheckoutPage() {
               )}
               <div className="border-t pt-3 flex justify-between text-sm text-gray-900">
                 <span>Shipping</span>
-                {shippingFee === 0 ? (
+                {!shippingResolved ? (
+                  <span className="text-gray-500 text-xs font-medium">Calculating...</span>
+                ) : shippingFee === 0 ? (
                   <span className="text-emerald-700 font-medium">
-                    Free (First Order)
+                    {shippingCalc.isFirstOrderFree ? 'Free (First Order)' : 'Free (Order ₹500+)'}
                   </span>
                 ) : (
                   <span className="font-semibold">₹{shippingFee.toFixed(2)}</span>

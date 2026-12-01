@@ -2,8 +2,13 @@ import { getProductById, getRelatedProducts, getDiscountPercentage } from '@/lib
 import { notFound } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
+import { ShieldCheck, Truck, RotateCcw } from 'lucide-react';
 import { AddToCartButton } from '@/components/AddToCartButton';
+import { WishlistToggleButton } from '@/components/WishlistToggleButton';
+import { ProductReviews } from '@/components/ProductReviews';
 import { ProductCard } from '@/components/ProductCard';
+import { StarRating } from '@/components/StarRating';
+import { getBaselineRatingSummary } from '@/lib/utils/reviews';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -20,6 +25,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
   const relatedProducts = await getRelatedProducts(id, product.category_id);
   const discountPct = getDiscountPercentage(product.price, product.mrp);
   const hasDiscount = discountPct > 0 && product.mrp;
+  const baselineRating = getBaselineRatingSummary(product.id, product.title);
 
   return (
     <div className="container mx-auto px-4 py-8">
@@ -39,10 +45,10 @@ export default async function ProductDetailPage({ params }: PageProps) {
         <span className="font-medium truncate">{product.title}</span>
       </div>
 
-      <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 md:p-8 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-8 mb-12">
+      <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 md:p-8 shadow-card grid grid-cols-1 md:grid-cols-2 gap-8 mb-10">
         {/* Product Images */}
         <div className="space-y-4">
-          <div className="relative h-96 w-full bg-slate-50 border border-gray-100 rounded-xl overflow-hidden">
+          <div className="relative h-96 w-full bg-slate-50 border border-gray-100 rounded-2xl overflow-hidden">
             <Image
               src={product.images?.[0] || '/placeholder-product.svg'}
               alt={product.title}
@@ -61,7 +67,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
               {product.images.slice(1, 4).map((image, idx) => (
                 <div
                   key={idx}
-                  className="relative h-24 w-full bg-slate-50 rounded-lg overflow-hidden border border-gray-200"
+                  className="relative h-24 w-full bg-slate-50 rounded-xl overflow-hidden border border-gray-200"
                 >
                   <Image
                     src={image}
@@ -77,27 +83,35 @@ export default async function ProductDetailPage({ params }: PageProps) {
         </div>
 
         {/* Product Info */}
-        <div className="flex flex-col justify-between">
+        <div className="flex flex-col justify-between space-y-6">
           <div>
             {product.category?.name && (
-              <span className="inline-block text-xs font-semibold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full mb-3">
+              <span className="inline-block text-xs font-semibold uppercase tracking-wider text-primary-container bg-indigo-50 px-2.5 py-1 rounded-full mb-3">
                 {product.category.name}
               </span>
             )}
-            <h1 className="text-3xl md:text-4xl font-bold mb-4 text-gray-900">
+            <h1 className="text-3xl md:text-4xl font-bold mb-3 text-navy-ink">
               {product.title}
             </h1>
 
+            <div className="mb-4">
+              <StarRating
+                rating={baselineRating.average}
+                count={baselineRating.count}
+                size="md"
+              />
+            </div>
+
             <div className="flex items-baseline gap-3 flex-wrap mb-6">
-              <p className="text-3xl font-bold text-indigo-900">
+              <p className="text-3xl font-bold text-primary-container tabular-nums">
                 ₹{product.price.toFixed(2)}
               </p>
               {hasDiscount && (
                 <>
-                  <span className="text-lg text-gray-400 line-through">
+                  <span className="text-lg text-mrp-strikethrough line-through tabular-nums">
                     MRP ₹{product.mrp!.toFixed(2)}
                   </span>
-                  <span className="text-sm font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                  <span className="text-sm font-semibold text-emerald-ink bg-emerald-tint px-2.5 py-0.5 rounded-full">
                     Save ₹{(product.mrp! - product.price).toFixed(2)} ({discountPct}% OFF)
                   </span>
                 </>
@@ -110,7 +124,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
                 <span
                   className={`inline-block text-xs font-semibold px-3 py-1 rounded-full ${
                     product.stock > 0
-                      ? 'bg-emerald-50 text-emerald-800'
+                      ? 'bg-emerald-tint text-emerald-ink'
                       : 'bg-red-50 text-red-700'
                   }`}
                 >
@@ -120,9 +134,45 @@ export default async function ProductDetailPage({ params }: PageProps) {
             </div>
           </div>
 
-          <AddToCartButton product={product} />
+          <div className="space-y-4">
+            <AddToCartButton product={product} />
+
+            <div className="flex flex-wrap items-center gap-3">
+              <WishlistToggleButton product={product} />
+            </div>
+
+            {/* Replacement, Shipping & Authenticity Trust Box */}
+            <div className="bg-surface-warm border border-amber-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-gray-700">
+              <div className="flex items-start gap-2">
+                <Truck className="h-4 w-4 text-primary-container flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-navy-ink">Free Shipping</p>
+                  <p>1st order &amp; orders ₹500+</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2">
+                <RotateCcw className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-navy-ink">7-Day Replacement</p>
+                  <Link href="/refund-policy" className="text-primary-container hover:underline">
+                    View Refund Policy
+                  </Link>
+                </div>
+              </div>
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-navy-ink">100% Genuine</p>
+                  <p>Verified direct stock</p>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* Customer Ratings & Reviews */}
+      <ProductReviews productId={product.id} productTitle={product.title} />
 
       {/* Related Products */}
       {relatedProducts.length > 0 && (

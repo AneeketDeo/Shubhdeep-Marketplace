@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCartStore } from '@/lib/store/cart';
+import { useWishlistStore } from '@/lib/store/wishlist';
 import {
   ShoppingCart,
   Package,
@@ -12,6 +13,7 @@ import {
   Phone,
   Loader2,
   CreditCard,
+  Heart,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -24,6 +26,7 @@ const searchCache = new Map<string, Product[]>();
 
 export function Navbar() {
   const itemCount = useCartStore((state) => state.getItemCount());
+  const wishlistCount = useWishlistStore((state) => state.items.length);
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState<Product[]>([]);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -283,6 +286,24 @@ export function Navbar() {
                 Sign In
               </Link>
             )}
+
+            <Link
+              href="/wishlist"
+              aria-label="Wishlist"
+              className="relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-slate-600 hover:text-rose-600 transition bg-white dark:bg-slate-800"
+            >
+              <Heart
+                className={`h-4 w-4 ${
+                  mounted && wishlistCount > 0 ? 'fill-rose-500 text-rose-500' : ''
+                }`}
+              />
+              <span className="hidden lg:inline">Wishlist</span>
+              {mounted && wishlistCount > 0 && (
+                <span className="bg-rose-600 text-white text-xs font-bold rounded-full h-5 min-w-[20px] px-1 flex items-center justify-center">
+                  {wishlistCount}
+                </span>
+              )}
+            </Link>
 
             <Link
               href="/cart"

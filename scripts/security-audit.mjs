@@ -123,7 +123,7 @@ try {
       `HTTP ${secTxtRes.status}`
     );
 
-    for (const legalPath of ['/privacy', '/terms', '/cookies']) {
+    for (const legalPath of ['/privacy', '/terms', '/refund-policy', '/cookies']) {
       const legalRes = await fetch(`http://localhost:${PORT}${legalPath}`);
       const legalBody = await legalRes.text();
       record(

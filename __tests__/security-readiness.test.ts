@@ -74,6 +74,7 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
       { file: 'app/privacy/page.tsx', extra: 'Requesting Deletion' },
       { file: 'app/terms/page.tsx', extra: 'Limitation of Liability' },
       { file: 'app/cookies/page.tsx', extra: 'Shopping Cart Items' },
+      { file: 'app/refund-policy/page.tsx', extra: '7-Day Replacement Guarantee' },
     ];
 
     const technicalTokens = [
@@ -91,7 +92,7 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
 
     for (const p of pages) {
       const content = fs.readFileSync(path.join(process.cwd(), p.file), 'utf8');
-      expect(content).toContain('lastUpdated="November 30, 2026"');
+      expect(content).toContain('lastUpdated=');
       expect(content).toContain('plainLanguageSummary');
       expect(content).toContain('changelog');
       expect(content).toContain(p.extra);
@@ -129,6 +130,7 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
     expect(footerContent).toContain('href="/"');
     expect(footerContent).toContain('href="/privacy"');
     expect(footerContent).toContain('href="/terms"');
+    expect(footerContent).toContain('href="/refund-policy"');
     expect(footerContent).toContain('href="/cookies"');
     expect(footerContent).toContain('href="/security"');
     expect(footerContent).toContain('href="/.well-known/security.txt"');

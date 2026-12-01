@@ -1,151 +1,291 @@
 import Link from 'next/link';
 import Image from 'next/image';
-import { getCategories, getFeaturedProducts } from '@/lib/actions/products';
+import {
+  getCategories,
+  getDiscountPercentage,
+  getFeaturedProducts,
+  getProducts,
+} from '@/lib/actions/products';
 import { ProductCard } from '@/components/ProductCard';
-import { ArrowRight, ShieldCheck, Truck, Sparkles, Tag } from 'lucide-react';
+import { OfferCountdown } from '@/components/OfferCountdown';
+import { BundleKitsSection } from '@/components/BundleKitsSection';
+import { buildCuratedBundles } from '@/lib/utils/bundles';
+import {
+  ArrowRight,
+  Sparkles,
+  BookOpen,
+  Truck,
+  ShieldCheck,
+  RotateCcw,
+  Star,
+} from 'lucide-react';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 60;
 
-export default async function HomePage() {
-  const [categories, featuredProducts] = await Promise.all([
+export default async function Home() {
+  const [categories, featuredProducts, allProducts] = await Promise.all([
     getCategories(),
     getFeaturedProducts(),
+    getProducts({ includeOutOfStock: true }),
   ]);
 
+  const discountedDeals = [...allProducts]
+    .filter((p) => p.stock > 0 && getDiscountPercentage(p.price, p.mrp) > 0)
+    .sort(
+      (a, b) => getDiscountPercentage(b.price, b.mrp) - getDiscountPercentage(a.price, a.mrp)
+    )
+    .slice(0, 4);
+
+  const flashDeals =
+    discountedDeals.length > 0 ? discountedDeals : featuredProducts.slice(0, 4);
+
+  const curatedBundles = buildCuratedBundles(allProducts);
+
   return (
-    <div className="container mx-auto px-4 py-8 space-y-14">
-      {/* Revamped Editorial Hero Section */}
-      <section className="relative overflow-hidden rounded-3xl border border-amber-100 bg-[#FAF6EE] text-slate-900 shadow-lg">
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
-          <div className="lg:col-span-6 p-8 md:p-12 z-10 space-y-5">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-semibold tracking-wide uppercase">
-              <Sparkles className="h-3.5 w-3.5" />
-              Curated Stationery &amp; Office Essentials
-            </span>
-            <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight text-indigo-950 leading-tight">
-              Elevate Your Desk with Shubhdeep Marketplace
+    <div className="min-h-screen">
+      {/* 1. Editorial Parchment Hero (Academic Parchment Stitch Revamp) */}
+      <section className="bg-surface-warm text-gray-900 border-b border-amber-200/80">
+        <div className="container mx-auto px-4 py-12 md:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-7 space-y-6">
+            <div className="inline-flex items-center gap-2 rounded-full bg-amber-tint border border-amber-300 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-amber-ink">
+              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+              <span>Shubhdeep Enterprises | Trusted Academic &amp; Stationery Store</span>
+            </div>
+
+            <h1 className="text-4xl md:text-5xl font-extrabold leading-tight tracking-[-0.025em] text-navy-ink">
+              Quality Stationery for Every Study Desk.
             </h1>
-            <p className="text-slate-700 text-base md:text-lg max-w-xl leading-relaxed">
-              Discover fine notebooks, fountain pens, vibrant art supplies, and everyday
-              office essentials crafted for students, creators, and professionals.
+
+            <p className="text-gray-700 text-base md:text-lg max-w-2xl leading-relaxed">
+              Shop genuine notebooks, archival papers, fine writing instruments, art supplies,
+              and bundled school kits with transparent MRP discounts. Enjoy{' '}
+              <strong className="text-navy-ink">Free Shipping on your first order</strong> and on
+              all subsequent orders above <strong className="text-navy-ink">₹500</strong>.
             </p>
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+
+            {/* Quick Category Pills */}
+            {categories.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mr-1">
+                  Popular:
+                </span>
+                {categories.slice(0, 5).map((cat) => (
+                  <Link
+                    key={cat.id}
+                    href={`/category/${cat.id}`}
+                    className="px-3 py-1 rounded-full bg-white border border-gray-200 hover:border-indigo-300 text-xs font-semibold text-navy-ink hover:text-primary-container transition shadow-sm"
+                  >
+                    {cat.name}
+                  </Link>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-4 pt-1">
               <Link
                 href="/category/all"
-                className="inline-flex items-center gap-2 bg-indigo-900 text-white px-7 py-3.5 rounded-xl font-semibold hover:bg-indigo-800 transition shadow-sm"
+                className="inline-flex items-center gap-2 bg-primary-container text-white px-6 py-3.5 rounded-xl font-semibold hover:bg-primary-deep active:scale-[0.99] transition shadow-md"
               >
-                Shop Collection
+                <span>Explore Full Catalog</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link
-                href="/contact"
-                className="inline-flex items-center gap-2 bg-white text-indigo-900 border border-indigo-200 px-6 py-3.5 rounded-xl font-semibold hover:bg-indigo-50 transition"
+              <a
+                href="#bundles"
+                className="inline-flex items-center gap-2 bg-white text-primary-container border border-indigo-200 px-6 py-3.5 rounded-xl font-semibold hover:bg-indigo-50 transition"
               >
-                Bulk &amp; School Inquiries
-              </Link>
+                <span>Browse Value Kits</span>
+              </a>
+            </div>
+
+            {/* Trust Micro-Badges */}
+            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-amber-200/80 max-w-lg text-xs">
+              <div>
+                <p className="font-extrabold text-base text-navy-ink flex items-center gap-1">
+                  <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
+                  4.8 / 5
+                </p>
+                <p className="text-gray-600">Rated by shoppers</p>
+              </div>
+              <div>
+                <p className="font-extrabold text-base text-navy-ink">Free Delivery</p>
+                <p className="text-gray-600">1st order &amp; ₹500+</p>
+              </div>
+              <div>
+                <p className="font-extrabold text-base text-navy-ink">7-Day Policy</p>
+                <Link href="/refund-policy" className="text-primary-container hover:underline">
+                  Easy Replacement
+                </Link>
+              </div>
             </div>
           </div>
 
-          <div className="lg:col-span-6 relative h-64 sm:h-80 lg:h-[420px] w-full">
-            <Image
-              src="/hero-stationery.jpg"
-              alt="Curated stationery desk flat-lay"
-              fill
-              priority
-              className="object-cover object-right"
-            />
+          <div className="lg:col-span-5">
+            <div className="relative h-72 sm:h-96 w-full rounded-2xl overflow-hidden shadow-xl border border-amber-200 bg-white">
+              <Image
+                src="/hero-stationery.jpg"
+                alt="Curated notebooks, pens, and stationery essentials"
+                fill
+                className="object-cover"
+                priority
+              />
+              <div className="absolute bottom-3 left-3 right-3 bg-white/95 backdrop-blur-sm border border-amber-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 shadow-sm">
+                <div>
+                  <p className="text-xs font-bold text-navy-ink">100% Genuine Stationery</p>
+                  <p className="text-[11px] text-gray-600">Dhayari, Pune Store &amp; All-India Dispatch</p>
+                </div>
+                <span className="rounded-full bg-emerald-tint text-emerald-ink text-[11px] font-bold px-2.5 py-1">
+                  Fresh Stock
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Value Highlights */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">
-          <div className="p-3 rounded-xl bg-indigo-50 text-indigo-800">
-            <Truck className="h-6 w-6" />
+      {/* 2. Flash Deals + Offer Closes In Countdown */}
+      {flashDeals.length > 0 && (
+        <section className="container mx-auto px-4 py-14">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                Limited Time Markdown
+              </span>
+              <h2 className="text-3xl font-bold tracking-tight mt-1">
+                Today&apos;s Stationery &amp; Study Deals
+              </h2>
+            </div>
+            <OfferCountdown />
           </div>
-          <div>
-            <h3 className="font-semibold text-sm text-gray-900">Free Shipping on First Order</h3>
-            <p className="text-xs text-gray-600">Standard ₹49 shipping from your 2nd order onward</p>
-          </div>
-        </div>
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">
-          <div className="p-3 rounded-xl bg-amber-50 text-amber-700">
-            <Tag className="h-6 w-6" />
-          </div>
-          <div>
-            <h3 className="font-semibold text-sm text-gray-900">Value MRP Discounts</h3>
-            <p className="text-xs text-gray-600">Transparent savings on every pack</p>
-          </div>
-        </div>
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">
-          <div className="p-3 rounded-xl bg-emerald-50 text-emerald-700">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <div>
-            <h3 className="font-semibold text-sm text-gray-900">Flexible Payments</h3>
-            <p className="text-xs text-gray-600">Pay via Razorpay or Cash on Delivery</p>
-          </div>
-        </div>
-      </section>
 
-      {/* Categories */}
-      <section>
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-2xl md:text-3xl font-bold">Shop by Category</h2>
-          <Link
-            href="/category/all"
-            className="text-sm font-semibold text-indigo-600 dark:text-amber-400 hover:underline inline-flex items-center gap-1"
-          >
-            View All <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-
-        {categories.length === 0 ? (
-          <div className="bg-white text-gray-700 border border-gray-200 rounded-2xl p-8 text-center">
-            Categories will appear here once configured in your store.
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {flashDeals.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
           </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+        </section>
+      )}
+
+      {/* 3. Categories Showcase */}
+      {categories.length > 0 && (
+        <section className="container mx-auto px-4 pb-14">
+          <div className="flex items-end justify-between mb-7 gap-4">
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400">
+                Browse Departments
+              </span>
+              <h2 className="text-3xl font-bold mt-1">Shop by Category</h2>
+            </div>
+            <Link
+              href="/category/all"
+              className="text-indigo-700 dark:text-amber-300 font-semibold text-sm hover:underline"
+            >
+              View All Categories &rarr;
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
             {categories.map((category) => (
               <Link
                 key={category.id}
                 href={`/category/${category.id}`}
-                className="bg-white border border-gray-200 rounded-2xl p-5 text-center hover:border-indigo-500 transition hover:shadow-md group"
+                className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-5 hover:shadow-card-hover hover:border-indigo-300 transition-all text-center group shadow-card"
               >
-                <h3 className="text-base font-semibold text-gray-900 group-hover:text-indigo-800">
+                <div className="w-11 h-11 mx-auto mb-3 rounded-xl bg-indigo-50 text-primary-container flex items-center justify-center group-hover:bg-primary-container group-hover:text-white transition">
+                  <BookOpen className="h-5 w-5" />
+                </div>
+                <h3 className="font-semibold text-sm text-navy-ink group-hover:text-primary-container transition">
                   {category.name}
                 </h3>
-                <p className="text-xs text-gray-500 mt-1">Explore &rarr;</p>
+                <p className="text-[11px] text-gray-500 mt-1">Explore items &rarr;</p>
               </Link>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
-      {/* Featured Products */}
-      <section>
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-2xl md:text-3xl font-bold">Best Sellers</h2>
+      {/* 4. Curated Stationery Package Bundles / Kits */}
+      <BundleKitsSection bundles={curatedBundles} />
+
+      {/* 5. Featured Products Grid */}
+      <section className="container mx-auto px-4 py-12">
+        <div className="flex items-end justify-between mb-8 gap-4">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400">
+              Hand-Picked Collection
+            </span>
+            <h2 className="text-3xl font-bold mt-1">Best Sellers &amp; Essentials</h2>
+          </div>
           <Link
             href="/category/all"
-            className="text-sm font-semibold text-indigo-600 dark:text-amber-400 hover:underline inline-flex items-center gap-1"
+            className="text-indigo-700 dark:text-amber-300 font-semibold text-sm hover:underline"
           >
-            Browse Catalog <ArrowRight className="h-4 w-4" />
+            Browse All Products &rarr;
           </Link>
         </div>
 
-        {featuredProducts.length === 0 ? (
-          <div className="bg-white text-gray-700 border border-gray-200 rounded-2xl p-8 text-center">
-            No products available right now. Check back soon!
-          </div>
-        ) : (
+        {featuredProducts.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
             {featuredProducts.map((product) => (
               <ProductCard key={product.id} product={product} />
             ))}
           </div>
+        ) : (
+          <div className="text-center py-12 bg-white text-gray-900 border border-gray-200 rounded-2xl shadow-card">
+            <p className="text-gray-600 text-lg">No products available at the moment.</p>
+          </div>
         )}
+      </section>
+
+      {/* 6. Institutional Trust & Replacement Guarantee Highlights */}
+      <section className="container mx-auto px-4 pb-16">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-card flex items-start gap-4">
+            <div className="p-3 rounded-xl bg-emerald-tint text-emerald-ink">
+              <Truck className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-navy-ink">
+                Free Shipping on 1st Order &amp; ₹500+
+              </h3>
+              <p className="text-sm text-gray-600 mt-1">
+                Enjoy ₹0 delivery on your very first order, and free shipping on every order
+                above ₹500 afterward.
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-card flex items-start gap-4">
+            <div className="p-3 rounded-xl bg-amber-tint text-amber-ink">
+              <RotateCcw className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-navy-ink">
+                7-Day Replacement &amp; Refund Policy
+              </h3>
+              <p className="text-sm text-gray-600 mt-1">
+                Damaged or wrong item delivered? Request an easy replacement or full refund
+                within 7 days.{' '}
+                <Link href="/refund-policy" className="text-primary-container font-semibold hover:underline">
+                  Read Policy &rarr;
+                </Link>
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-card flex items-start gap-4">
+            <div className="p-3 rounded-xl bg-indigo-50 text-primary-container">
+              <ShieldCheck className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-navy-ink">
+                Transparent MRP &amp; Secure Payments
+              </h3>
+              <p className="text-sm text-gray-600 mt-1">
+                Pay safely with UPI, Cards, Net Banking via Razorpay, or Cash on Delivery with
+                verified product pricing.
+              </p>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   );

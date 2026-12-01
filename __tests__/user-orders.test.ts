@@ -373,16 +373,33 @@ describe('User Side — Orders, Razorpay Verification & Cancellation', () => {
     expect(paymentUpdates[0]).toEqual({ payment_status: 'paid' });
   });
 
-  it('gives free shipping only on the user first non-cancelled order and charges shipping afterward', async () => {
-    expect(calculateShippingCost(0)).toEqual({
+  it('gives free shipping on first order and on subsequent orders >= Rs 500, charging Rs 49 below Rs 500', async () => {
+    expect(calculateShippingCost(0, 200)).toEqual({
       priorOrderCount: 0,
       isFirstOrderFree: true,
+      isAboveFreeThreshold: false,
+      isFreeShipping: true,
+      freeShippingThreshold: 500,
+      amountRemainingForFreeShipping: 0,
       shippingFee: 0,
     });
-    expect(calculateShippingCost(1)).toEqual({
+    expect(calculateShippingCost(1, 200)).toEqual({
       priorOrderCount: 1,
       isFirstOrderFree: false,
+      isAboveFreeThreshold: false,
+      isFreeShipping: false,
+      freeShippingThreshold: 500,
+      amountRemainingForFreeShipping: 300,
       shippingFee: STANDARD_SHIPPING_FEE,
+    });
+    expect(calculateShippingCost(1, 500)).toEqual({
+      priorOrderCount: 1,
+      isFirstOrderFree: false,
+      isAboveFreeThreshold: true,
+      isFreeShipping: true,
+      freeShippingThreshold: 500,
+      amountRemainingForFreeShipping: 0,
+      shippingFee: 0,
     });
 
     mockServerGetUser.mockResolvedValue({
@@ -459,10 +476,18 @@ describe('User Side — Orders, Razorpay Verification & Cancellation', () => {
     expect(firstOrder.error).toBeUndefined();
     expect(insertedOrders[0].total_amount).toBe(200);
 
-    // 2nd order: paid shipping -> 200 + STANDARD_SHIPPING_FEE
+    // 2nd order under Rs 500: paid shipping -> 200 + STANDARD_SHIPPING_FEE
     priorCount = 1;
     const secondOrder = await createOrder(basePayload);
     expect(secondOrder.error).toBeUndefined();
     expect(insertedOrders[1].total_amount).toBe(200 + STANDARD_SHIPPING_FEE);
+
+    // 3rd order >= Rs 500: free shipping -> 600
+    const largeSecondOrder = await createOrder({
+      ...basePayload,
+      items: [{ productId: 'p1', quantity: 3, price: 200 }],
+    });
+    expect(largeSecondOrder.error).toBeUndefined();
+    expect(insertedOrders[2].total_amount).toBe(600);
   });
 });

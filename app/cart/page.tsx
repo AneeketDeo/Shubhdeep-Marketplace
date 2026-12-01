@@ -30,11 +30,11 @@ import {
   getProductVariantOptions,
   normalizeVariantSelection,
 } from '@/lib/utils/variants';
-import { STANDARD_SHIPPING_FEE } from '@/lib/utils/shipping';
+import { calculateShippingCost } from '@/lib/utils/shipping';
 
 export default function CartPage() {
   const router = useRouter();
-  const { user, authLoading, showToast } = useAppAuth();
+  const { user, authLoading, priorOrderCount, shippingStatusLoading, showToast } = useAppAuth();
   const {
     items,
     promoCode,
@@ -58,32 +58,10 @@ export default function CartPage() {
   const [editingVariantKey, setEditingVariantKey] = useState<string | null>(null);
   const [addons, setAddons] = useState<Product[]>([]);
   const [loadingAddons, setLoadingAddons] = useState(false);
-  const [shippingInfo, setShippingInfo] = useState<{
-    isFirstOrderFree: boolean;
-    shippingFee: number;
-  }>({ isFirstOrderFree: true, shippingFee: 0 });
 
   useEffect(() => {
     setMounted(true);
   }, []);
-
-  useEffect(() => {
-    if (!mounted || !user) return;
-    let active = true;
-    fetch('/api/orders/shipping-status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        setShippingInfo({
-          isFirstOrderFree: Boolean(data.isFirstOrderFree),
-          shippingFee: Number(data.shippingFee ?? STANDARD_SHIPPING_FEE),
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [mounted, user]);
 
   const cartIdsKey = useMemo(
     () => Array.from(new Set(items.map((i) => i.id))).join(','),
@@ -192,7 +170,9 @@ export default function CartPage() {
   const mrpSavings = Math.max(0, mrpTotal - subtotal);
   const promoDiscount = getDiscountAmount();
   const discountedSubtotal = getFinalTotal();
-  const shippingFee = shippingInfo.shippingFee;
+  const shippingResolved = priorOrderCount !== null || !shippingStatusLoading;
+  const shippingCalc = calculateShippingCost(priorOrderCount ?? 0, discountedSubtotal);
+  const shippingFee = shippingCalc.shippingFee;
   const finalTotal = Math.round((discountedSubtotal + shippingFee) * 100) / 100;
 
   const handlePromoSubmit = (e: React.FormEvent) => {
@@ -585,9 +565,11 @@ export default function CartPage() {
               )}
               <div className="flex justify-between text-gray-900">
                 <span>Shipping</span>
-                {shippingFee === 0 ? (
+                {!shippingResolved ? (
+                  <span className="text-gray-500 text-xs font-medium">Calculating...</span>
+                ) : shippingFee === 0 ? (
                   <span className="text-emerald-700 font-medium">
-                    Free (First Order)
+                    {shippingCalc.isFirstOrderFree ? 'Free (First Order)' : 'Free (Order ₹500+)'}
                   </span>
                 ) : (
                   <span className="font-semibold text-gray-900">
@@ -595,6 +577,14 @@ export default function CartPage() {
                   </span>
                 )}
               </div>
+              {shippingResolved &&
+                !shippingCalc.isFreeShipping &&
+                shippingCalc.amountRemainingForFreeShipping > 0 && (
+                  <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+                    Add <strong>₹{shippingCalc.amountRemainingForFreeShipping.toFixed(0)}</strong>{' '}
+                    more to unlock <strong>FREE shipping</strong> (orders ₹500+).
+                  </div>
+                )}
               <div className="border-t pt-3 flex justify-between font-bold text-lg text-gray-900">
                 <span>Total</span>
                 <span className="text-indigo-900">₹{finalTotal.toFixed(2)}</span>

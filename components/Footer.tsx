@@ -68,6 +68,11 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/wishlist" className="hover:text-white hover:underline transition">
+                  My Wishlist
+                </Link>
+              </li>
+              <li>
                 <Link href="/orders" className="hover:text-white hover:underline transition">
                   My Orders
                 </Link>
@@ -99,6 +104,11 @@ export function Footer() {
               <li>
                 <Link href="/terms" className="hover:text-white hover:underline transition">
                   Terms of Service
+                </Link>
+              </li>
+              <li>
+                <Link href="/refund-policy" className="hover:text-white hover:underline transition">
+                  Replacement &amp; Refund Policy
                 </Link>
               </li>
               <li>
@@ -215,6 +225,9 @@ export function Footer() {
             </Link>
             <Link href="/terms" className="hover:text-white hover:underline transition">
               Terms of Service
+            </Link>
+            <Link href="/refund-policy" className="hover:text-white hover:underline transition">
+              Replacement &amp; Refund
             </Link>
             <Link href="/cookies" className="hover:text-white hover:underline transition">
               Cookie Policy

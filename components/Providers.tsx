@@ -19,7 +19,10 @@ type AppContextValue = {
   user: User | null;
   isAdmin: boolean;
   authLoading: boolean;
+  priorOrderCount: number | null;
+  shippingStatusLoading: boolean;
   refreshUser: () => Promise<User | null>;
+  refreshShippingStatus: (forceUserId?: string) => Promise<number | null>;
   showToast: (
     message: string,
     options?: {
@@ -34,9 +37,14 @@ const AppContext = createContext<AppContextValue>({
   user: null,
   isAdmin: false,
   authLoading: true,
+  priorOrderCount: null,
+  shippingStatusLoading: false,
   refreshUser: async () => null,
+  refreshShippingStatus: async () => null,
   showToast: () => {},
 });
+
+const SHIPPING_CACHE_PREFIX = 'sd_prior_orders_v1_';
 
 function checkIsAdminEmail(email?: string | null): boolean {
   const adminEmail = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase();
@@ -48,7 +56,53 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [priorOrderCount, setPriorOrderCount] = useState<number | null>(null);
+  const [shippingStatusLoading, setShippingStatusLoading] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
+
+  const refreshShippingStatus = useCallback(
+    async (forceUserId?: string): Promise<number | null> => {
+      const targetUserId = forceUserId || user?.id;
+      if (!targetUserId) {
+        setPriorOrderCount(null);
+        setShippingStatusLoading(false);
+        return null;
+      }
+
+      // Apply cached count immediately to prevent UI flicker while verifying in background
+      try {
+        const cached = sessionStorage.getItem(`${SHIPPING_CACHE_PREFIX}${targetUserId}`);
+        if (cached !== null) {
+          const parsed = Number(cached);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            setPriorOrderCount(parsed);
+          }
+        }
+      } catch {
+        // ignore storage access issues
+      }
+
+      setShippingStatusLoading(true);
+      try {
+        const res = await fetch('/api/orders/shipping-status', { cache: 'no-store' });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const count = Math.max(0, Number(data?.priorOrderCount ?? 0));
+        setPriorOrderCount(count);
+        try {
+          sessionStorage.setItem(`${SHIPPING_CACHE_PREFIX}${targetUserId}`, String(count));
+        } catch {
+          // ignore storage errors
+        }
+        return count;
+      } catch {
+        return null;
+      } finally {
+        setShippingStatusLoading(false);
+      }
+    },
+    [user?.id]
+  );
 
   const refreshUser = useCallback(async (): Promise<User | null> => {
     if (
@@ -56,6 +110,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     ) {
       setUser(null);
+      setPriorOrderCount(null);
       setAuthLoading(false);
       return null;
     }
@@ -66,9 +121,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
         data: { user: fetchedUser },
       } = await supabase.auth.getUser();
       setUser(fetchedUser ?? null);
+      if (!fetchedUser) {
+        setPriorOrderCount(null);
+      }
       return fetchedUser ?? null;
     } catch {
       setUser(null);
+      setPriorOrderCount(null);
       return null;
     } finally {
       setAuthLoading(false);
@@ -78,6 +137,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     refreshUser();
   }, [refreshUser, pathname]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setPriorOrderCount(null);
+      setShippingStatusLoading(false);
+      return;
+    }
+    refreshShippingStatus(user.id);
+  }, [user?.id, refreshShippingStatus]);
 
   useEffect(() => {
     if (
@@ -91,7 +159,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+      const nextUser = session?.user ?? null;
+      setUser(nextUser);
+      if (!nextUser) {
+        setPriorOrderCount(null);
+      }
       setAuthLoading(false);
     });
 
@@ -128,7 +200,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <AppContext.Provider
-      value={{ user, isAdmin, authLoading, refreshUser, showToast }}
+      value={{
+        user,
+        isAdmin,
+        authLoading,
+        priorOrderCount,
+        shippingStatusLoading,
+        refreshUser,
+        refreshShippingStatus,
+        showToast,
+      }}
     >
       {children}
       {toast && (

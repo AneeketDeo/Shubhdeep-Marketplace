@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Providers } from "@/components/Providers";
 
 export const metadata: Metadata = {
-  title: "Shubhdeep Marketplace | Quality Stationery & Office Supplies",
+  title: "Shubhdeep Marketplace | Quality Stationery & Academic Store",
   description:
-    "Your trusted online marketplace for notebooks, pens, art supplies, school kits, and office essentials.",
+    "Your trusted online marketplace by Shubhdeep Enterprises for notebooks, books, art supplies, school kits, and office essentials.",
   icons: {
     icon: "/logo.jpg",
     shortcut: "/logo.jpg",
@@ -40,6 +41,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen flex flex-col antialiased">
         <Providers>
+          <AnnouncementBanner />
           <Navbar />
           <main className="flex-grow">{children}</main>
           <Footer />

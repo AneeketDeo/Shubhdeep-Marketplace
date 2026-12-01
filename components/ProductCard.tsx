@@ -2,13 +2,16 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Product } from '@/lib/types/database';
 import { useCartStore } from '@/lib/store/cart';
+import { useWishlistStore } from '@/lib/store/wishlist';
 import { useAppAuth } from '@/components/Providers';
-import { ShoppingCart, Check } from 'lucide-react';
+import { ShoppingCart, Check, Heart } from 'lucide-react';
 import { getDefaultVariantSelection } from '@/lib/utils/variants';
+import { getBaselineRatingSummary } from '@/lib/utils/reviews';
+import { StarRating } from '@/components/StarRating';
 
 type ProductCardProps = {
   product: Product;
@@ -24,14 +27,51 @@ export function ProductCard({ product }: ProductCardProps) {
       .filter((i) => i.id === product.id)
       .reduce((sum, i) => sum + i.quantity, 0)
   );
+  const wishlistItems = useWishlistStore((state) => state.items);
+  const toggleWishlist = useWishlistStore((state) => state.toggleItem);
+  const [mounted, setMounted] = useState(false);
   const [added, setAdded] = useState(false);
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const isWishlisted = mounted && wishlistItems.some((item) => item.id === product.id);
   const imageUrl = product.images?.[0] || '/placeholder-product.svg';
   const hasDiscount = Boolean(product.mrp && product.mrp > product.price);
   const discountPct = hasDiscount
     ? Math.round(((product.mrp! - product.price) / product.mrp!) * 100)
     : 0;
   const remainingStock = Math.max(0, product.stock - inCartQty);
+
+  const ratingSummary = useMemo(
+    () => getBaselineRatingSummary(product.id, product.title),
+    [product.id, product.title]
+  );
+
+  const handleToggleWishlist = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const { added: addedToWishlist } = toggleWishlist({
+      id: product.id,
+      title: product.title,
+      price: product.price,
+      mrp: product.mrp,
+      image: imageUrl,
+      stock: product.stock,
+      categoryName: product.category?.name,
+    });
+
+    showToast(
+      addedToWishlist
+        ? `Saved "${product.title}" to Wishlist`
+        : `Removed "${product.title}" from Wishlist`,
+      addedToWishlist
+        ? { type: 'success', actionHref: '/wishlist', actionLabel: 'View Wishlist' }
+        : { type: 'info' }
+    );
+  };
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -66,12 +106,12 @@ export function ProductCard({ product }: ProductCardProps) {
       actionLabel: 'View Cart',
     });
     router.refresh();
-    setTimeout(() => setAdded(false), 1500);
+    setTimeout(() => setAdded(false), 1800);
   };
 
   return (
     <Link href={`/product/${product.id}`} className="group block h-full">
-      <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-xl hover:border-indigo-200 transition-all duration-200 flex flex-col h-full">
+      <div className="bg-surface-card border border-gray-200 rounded-2xl overflow-hidden shadow-card hover:shadow-card-hover hover:border-indigo-200 transition-all duration-200 flex flex-col h-full">
         <div className="relative h-52 w-full bg-white border-b border-gray-100 overflow-hidden p-3">
           <Image
             src={imageUrl}
@@ -81,18 +121,33 @@ export function ProductCard({ product }: ProductCardProps) {
             className="object-contain p-2 group-hover:scale-105 transition-transform duration-300"
             sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
           />
+
           {hasDiscount && (
             <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-bold px-2.5 py-1 rounded-full shadow-sm">
               {discountPct}% OFF
             </span>
           )}
+
+          <button
+            type="button"
+            onClick={handleToggleWishlist}
+            aria-label={isWishlisted ? `Remove ${product.title} from wishlist` : `Save ${product.title} to wishlist`}
+            className={`absolute top-3 right-3 z-10 p-2 rounded-full border shadow-sm transition ${
+              isWishlisted
+                ? 'bg-rose-50 border-rose-200 text-rose-600'
+                : 'bg-white/95 border-gray-200 text-gray-500 hover:text-rose-600 hover:border-rose-200'
+            }`}
+          >
+            <Heart className={`h-4 w-4 ${isWishlisted ? 'fill-rose-500 text-rose-500' : ''}`} />
+          </button>
+
           {product.stock <= 0 ? (
-            <span className="absolute top-3 right-3 bg-red-100 text-red-800 border border-red-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+            <span className="absolute bottom-2.5 left-3 bg-red-100 text-red-800 border border-red-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
               Out of Stock
             </span>
           ) : (
             product.stock <= 5 && (
-              <span className="absolute top-3 right-3 bg-amber-100 text-amber-900 text-[11px] font-semibold px-2 py-0.5 rounded-full">
+              <span className="absolute bottom-2.5 left-3 bg-amber-tint text-amber-ink border border-amber-200 text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
                 Only {product.stock} left
               </span>
             )
@@ -101,25 +156,30 @@ export function ProductCard({ product }: ProductCardProps) {
 
         <div className="p-4 flex flex-col flex-1">
           {product.category?.name && (
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 mb-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-primary-container mb-1">
               {product.category.name}
             </span>
           )}
-          <h3 className="font-semibold text-base mb-1.5 line-clamp-2 text-gray-900 group-hover:text-indigo-800 transition">
+          <h3 className="font-semibold text-base mb-1.5 line-clamp-2 text-navy-ink group-hover:text-primary-container transition">
             {product.title}
           </h3>
+
+          <div className="mb-2">
+            <StarRating rating={ratingSummary.average} count={ratingSummary.count} />
+          </div>
+
           <p className="text-gray-600 text-xs mb-4 line-clamp-2 flex-1">
             {product.description}
           </p>
 
           <div className="mt-auto space-y-2.5">
             <div className="flex items-baseline gap-2 flex-wrap">
-              <span className="text-xl font-bold text-indigo-900">
+              <span className="text-xl font-bold text-primary-container tabular-nums">
                 ₹{product.price.toFixed(2)}
               </span>
               {hasDiscount && (
-                <span className="text-sm text-gray-400 line-through">
-                  ₹{product.mrp!.toFixed(2)}
+                <span className="text-sm text-mrp-strikethrough line-through tabular-nums">
+                  MRP ₹{product.mrp!.toFixed(2)}
                 </span>
               )}
             </div>
@@ -133,7 +193,7 @@ export function ProductCard({ product }: ProductCardProps) {
                   ? 'bg-emerald-600 text-white'
                   : product.stock === 0 || remainingStock === 0
                   ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
-                  : 'bg-indigo-900 text-white hover:bg-indigo-800 active:scale-[0.98]'
+                  : 'bg-primary-container text-white hover:bg-primary-deep active:scale-[0.99]'
               }`}
             >
               {added ? (

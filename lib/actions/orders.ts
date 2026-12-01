@@ -215,11 +215,15 @@ export async function createOrder(data: {
     );
     const promoSummary = calculatePlanBillingTotal(rawSubtotal, data.promoCode);
     const safeDiscount = Math.min(Math.max(0, rawSubtotal - 1), promoSummary.discountAmount);
+    const discountedSubtotal = Math.max(0, Math.round((rawSubtotal - safeDiscount) * 100) / 100);
     const priorOrderCount = await getUserPriorOrderCount(effectiveUserId, adminSupabase);
-    const { shippingFee, isFirstOrderFree } = calculateShippingCost(priorOrderCount);
+    const { shippingFee, isFirstOrderFree, isAboveFreeThreshold } = calculateShippingCost(
+      priorOrderCount,
+      discountedSubtotal
+    );
     const totalAmount = Math.max(
       1,
-      Math.round((rawSubtotal - safeDiscount + shippingFee) * 100) / 100
+      Math.round((discountedSubtotal + shippingFee) * 100) / 100
     );
 
     const { data: orderData, error: orderError } = await adminSupabase
@@ -294,6 +298,7 @@ export async function createOrder(data: {
         totalAmount,
         shippingFee,
         isFirstOrderFree,
+        isAboveFreeThreshold,
         itemCount: verifiedItems.length,
         promoCode: data.promoCode || null,
       },

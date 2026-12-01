@@ -14,7 +14,7 @@ type LegalDocumentLayoutProps = {
   currentVersion: string;
   plainLanguageSummary: string[];
   changelog: ChangelogEntry[];
-  activePath: '/privacy' | '/terms' | '/cookies';
+  activePath: '/privacy' | '/terms' | '/cookies' | '/refund-policy';
   children: React.ReactNode;
 };
 
@@ -31,6 +31,7 @@ export function LegalDocumentLayout({
   const navLinks = [
     { href: '/privacy', label: 'Privacy Policy' },
     { href: '/terms', label: 'Terms of Service' },
+    { href: '/refund-policy', label: 'Replacement & Refund Policy' },
     { href: '/cookies', label: 'Cookie Policy' },
     { href: '/security', label: 'Trust & Security' },
   ];

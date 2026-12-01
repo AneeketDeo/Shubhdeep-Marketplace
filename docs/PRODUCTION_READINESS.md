@@ -1,6 +1,6 @@
 # Production Readiness Checklist | Shubhdeep Enterprises
 
-Last audited: 2026-12-01
+Last audited: 2026-12-02
 
 ## Security Checklist Status
 
@@ -56,8 +56,8 @@ Last audited: 2026-12-01
 | --- | --- | --- |
 | **Size and responsiveness** | Done | Full-width `w-full` dark footer with `container mx-auto px-4` and responsive `grid-cols-1 sm:grid-cols-2 lg:grid-cols-4` layout in `components/Footer.tsx`. |
 | **Style** | Done | High-contrast deep slate (`bg-slate-950`) with `border-t-4 border-amber-500/80` and amber section headers separating footer clearly from both light and dark page bodies. |
-| **Content links** | Done | Interactive Shop & Account links (`/category/all`, `/cart`, `/orders`, `/billing`, `/contact`) with hover and underline states. |
-| **Legal and compliance links** | Done | Complete Legal & Compliance column and bottom bar linking to `/privacy`, `/terms`, `/cookies`, `/security`, and `/.well-known/security.txt`. |
+| **Content links** | Done | Interactive Shop & Account links (`/category/all`, `/cart`, `/wishlist`, `/orders`, `/billing`, `/contact`) with hover and underline states. |
+| **Legal and compliance links** | Done | Complete Legal & Compliance column and bottom bar linking to `/privacy`, `/terms`, `/refund-policy`, `/cookies`, `/security`, and `/.well-known/security.txt`. |
 | **Logo or name of business** | Done | Clickable logo, store title (`Shubhdeep Marketplace`), and tagline linking directly back to `/` homepage. |
 | **Hierarchy and layout** | Done | Balanced 4-column top grid (Brand/Tagline, Shop & Account, Legal & Compliance, Store & Support with Connect With Us actions) above the bottom copyright/utility bar. |
 | **Social media** | Done | Official WhatsApp (`9822438092`), Google Maps Store Profile, and Email channels grouped neatly under Connect With Us inside the Store & Support column. |
@@ -70,10 +70,11 @@ Last audited: 2026-12-01
 
 ## Operational & Payment Go-Live Status
 
-- [x] **Security Headers & `security.txt`**: Active & verified (`24/24` checks passed, including `/billing` `307`, `/admin/logs` `307`, and `/api/admin/products/voice-extract` & `/api/admin/logs` `401` protection).
-- [x] **Automated Unit, Integration & Security Suite**: `53/53` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [x] **Security Headers & `security.txt`**: Active & verified (`25/25` checks passed, including `/refund-policy` `200`, `/billing` `307`, `/admin/logs` `307`, and `/api/admin/products/voice-extract` & `/api/admin/logs` `401` protection).
+- [x] **Automated Unit, Integration & Security Suite**: `56/56` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [x] **Stitch Design System & Storefront Revamp**: Applied Google Stitch **Academic Parchment** tokens, revamped `/` storefront homepage with **Offer Closes In** countdown, **Curated Package Bundles / Kits**, **Wishlist** (`/wishlist`), **Product Ratings & Reviews** (`/product/[id]` & `product_reviews`), **Selling Price + MRP Strikethrough**, and **7-Day Replacement & Refund Policy** (`/refund-policy`).
 - [x] **SOC 2 365-Day Audit & Log Retention Policy**: Enforced `SOC2_LOG_RETENTION_DAYS >= 365` with automatic secret redaction, `retain_until` tracking in `application_logs`, tamper-resistant pruning (only logs > 365 days can be pruned), and Admin Audit Viewer (`/admin/logs`).
-- [x] **First-Order Free Shipping & Conditional Cart Variants**: Server-authoritative first-order free shipping (`₹0` on 1st non-cancelled order per user, `₹49` standard shipping from 2nd order via `/api/orders/shipping-status` + `createOrder`), and variants shown only for products with applicable options (e.g., color choices for Handmade Paper).
+- [x] **Preloaded Shipping Rule & Conditional Cart Variants**: Preloaded user order count in `Providers` to eliminate Cart/Checkout shipping fee flicker (`Free` on 1st non-cancelled order and on subsequent orders `>= ₹500`, otherwise `₹49`), announced via top `AnnouncementBanner`, with cart variants shown only where applicable (e.g., color choices for Handmade Paper).
 - [ ] **Admin Voice AI Keys (`GROQ_API_KEY` / `GEMINI_API_KEY`)**: Configured placeholders in `.env` and `.env.example` for the Admin Add Product Voice Assistant (`/admin/products/new`); paste your real Groq or Gemini key into `.env` (and Vercel Environment Variables).
 - [ ] **Razorpay Live Mode**: **In Test Mode (Live Website Under Review)** (Test Mode checkout & signature verification `success@razorpay` / `4111 1111 1111 1111` active while Razorpay reviews the submitted live site link; switch to `rzp_live_...` keys & redeploy once approved).
 - [ ] **Supabase Migration (`supabase/migration.sql`)**: Ensure executed once in Supabase SQL Editor (`orders_status_check`, `products.mrp`, `settings`, `pg_trgm`, `contact_messages`, `billing_profiles`).
