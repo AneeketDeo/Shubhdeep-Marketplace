@@ -15,8 +15,9 @@ import {
 import { isStrictValidEmail } from '@/lib/utils/validation';
 
 const STORE_EMAIL = 'shubhdeepenterprise@gmail.com';
-const STORE_PHONE = '8830864523';
-const WHATSAPP_NUMBER = '918830864523';
+const STORE_PHONE_PRIMARY = '9922914315';
+const STORE_PHONE_SECONDARY = '9822438092';
+const WHATSAPP_NUMBER = '919822438092';
 const STORE_ADDRESS =
   'Shop No 1, Nirmitee Icon, Near Raykar Nagar Bus Stop, Besides Murli Veg, Dhayari, Pune - 411041';
 const STORE_MAP_URL = 'https://maps.app.goo.gl/Hr1ThMZVZ4TDazQz6';
@@ -138,13 +139,22 @@ export default function ContactPage() {
               </div>
               <div>
                 <p className="font-semibold text-gray-900">Phone &amp; WhatsApp</p>
-                <a
-                  href={`tel:${STORE_PHONE}`}
-                  className="text-gray-700 hover:text-indigo-700 hover:underline font-medium"
-                >
-                  {STORE_PHONE}
-                </a>
-                <p className="text-gray-500 text-xs">For order tracking and bulk inquiries</p>
+                <div className="flex flex-col gap-0.5">
+                  <a
+                    href={`tel:${STORE_PHONE_PRIMARY}`}
+                    className="text-gray-700 hover:text-indigo-700 hover:underline font-medium"
+                  >
+                    {STORE_PHONE_PRIMARY} <span className="text-xs text-gray-500 font-normal">(Primary Call)</span>
+                  </a>
+                  <a
+                    href={`tel:${STORE_PHONE_SECONDARY}`}
+                    className="text-gray-700 hover:text-indigo-700 hover:underline font-medium"
+                  >
+                    {STORE_PHONE_SECONDARY}{' '}
+                    <span className="text-xs text-emerald-700 font-normal">(Call &amp; WhatsApp)</span>
+                  </a>
+                </div>
+                <p className="text-gray-500 text-xs mt-0.5">For order tracking and bulk inquiries</p>
               </div>
             </div>
 
@@ -212,7 +222,8 @@ export default function ContactPage() {
                   <p className="text-sm text-emerald-800">
                     Direct email server delivery is not configured yet—click below to send
                     directly via your Email app or WhatsApp to{' '}
-                    <strong>{STORE_EMAIL}</strong> / <strong>{STORE_PHONE}</strong>.
+                    <strong>{STORE_EMAIL}</strong> /{' '}
+                    <strong>{STORE_PHONE_SECONDARY}</strong>.
                   </p>
                   <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-1">
                     {result.mailtoUrl && (

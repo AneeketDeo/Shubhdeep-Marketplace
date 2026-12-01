@@ -23,7 +23,7 @@ Last audited: 2026-11-30
 | **Cookie policy** | Done | Published standalone `/cookies` detailing `sb-*-auth-token` cookies, `localStorage` keys (`cart-storage`, `shippingAddress`, `theme`), Razorpay checkout session, and browser control instructions. |
 | **Last updated date** | Done | Displayed clearly at the top of `/privacy`, `/terms`, and `/cookies` (`November 30, 2026`, `Version 1.0`). |
 | **Version history / changelog** | Done | Included plain-English Version History & Changelog section on every legal page via `LegalDocumentLayout`. |
-| **Contact for legal queries** | Done | Dedicated Privacy & Legal Contact block (`shubhdeepenterprise@gmail.com`, `8830864523`, Dhayari, Pune address) on every legal page, plus Footer & Signup links. |
+| **Contact for legal queries** | Done | Dedicated Privacy & Legal Contact block (`shubhdeepenterprise@gmail.com`, `9922914315 / 9822438092`, Dhayari, Pune address) on every legal page, plus Footer & Signup links. |
 
 ## Operational & Payment Go-Live Status
 

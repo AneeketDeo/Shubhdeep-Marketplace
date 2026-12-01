@@ -12,13 +12,13 @@ export function Footer() {
       <div className="container mx-auto px-4 py-10">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           <div>
-            <div className="flex items-center gap-2.5 mb-3">
-              <div className="relative h-9 w-9 rounded-lg overflow-hidden bg-white p-0.5 flex-shrink-0">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="relative h-12 w-12 rounded-xl overflow-hidden bg-black border border-slate-700 flex-shrink-0">
                 <Image
                   src="/logo.jpg"
                   alt="Shubhdeep Marketplace"
                   fill
-                  className="object-contain"
+                  className="object-contain p-0.5"
                 />
               </div>
               <h3 className="text-lg font-bold text-white">Shubhdeep Marketplace</h3>
@@ -76,11 +76,26 @@ export function Footer() {
                   shubhdeepenterprise@gmail.com
                 </a>
               </li>
-              <li className="flex items-center gap-2">
-                <Phone className="h-4 w-4 text-amber-400 flex-shrink-0" />
-                <a href="tel:8830864523" className="hover:text-white transition">
-                  8830864523
-                </a>
+              <li className="flex items-start gap-2">
+                <Phone className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div className="flex flex-col space-y-1">
+                  <a href="tel:9922914315" className="hover:text-white transition">
+                    9922914315
+                  </a>
+                  <div className="flex items-center gap-2">
+                    <a href="tel:9822438092" className="hover:text-white transition">
+                      9822438092
+                    </a>
+                    <a
+                      href="https://wa.me/919822438092"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-emerald-400 hover:text-emerald-300 hover:underline transition"
+                    >
+                      (WhatsApp)
+                    </a>
+                  </div>
+                </div>
               </li>
               <li className="flex items-start gap-2">
                 <MapPin className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />

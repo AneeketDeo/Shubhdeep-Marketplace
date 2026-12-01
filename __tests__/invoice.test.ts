@@ -96,7 +96,7 @@ describe('User & Admin Side — Client-Side PDF Invoice Generation', () => {
 
     expect(STORE_INVOICE_INFO.name).toBe('Shubhdeep Enterprises');
     expect(STORE_INVOICE_INFO.email).toBe('shubhdeepenterprise@gmail.com');
-    expect(STORE_INVOICE_INFO.phone).toBe('8830864523');
+    expect(STORE_INVOICE_INFO.phone).toBe('9922914315 / 9822438092');
     expect(STORE_INVOICE_INFO.address).toBe(
       'Shop No 1, Nirmitee Icon, Near Raykar Nagar Bus Stop, Besides Murli Veg, Dhayari, Pune - 411041'
     );

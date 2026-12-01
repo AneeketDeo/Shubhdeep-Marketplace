@@ -134,9 +134,15 @@ export function LegalDocumentLayout({
           </div>
           <div className="bg-gray-50 rounded-xl p-3 border border-gray-100 flex items-center gap-2">
             <Phone className="h-4 w-4 text-indigo-700 flex-shrink-0" />
-            <a href="tel:8830864523" className="font-semibold text-gray-900 hover:underline">
-              8830864523
-            </a>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-gray-900">
+              <a href="tel:9922914315" className="hover:underline">
+                9922914315
+              </a>
+              <span className="text-gray-400">/</span>
+              <a href="tel:9822438092" className="hover:underline">
+                9822438092
+              </a>
+            </div>
           </div>
           <div className="bg-gray-50 rounded-xl p-3 border border-gray-100 flex items-start gap-2">
             <MapPin className="h-4 w-4 text-indigo-700 flex-shrink-0 mt-0.5" />

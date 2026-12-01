@@ -3,7 +3,7 @@ import { Order } from '@/lib/types/database';
 export const STORE_INVOICE_INFO = {
   name: 'Shubhdeep Enterprises',
   email: 'shubhdeepenterprise@gmail.com',
-  phone: '8830864523',
+  phone: '9922914315 / 9822438092',
   address:
     'Shop No 1, Nirmitee Icon, Near Raykar Nagar Bus Stop, Besides Murli Veg, Dhayari, Pune - 411041',
   hours: 'Monday to Sunday: 10:00 AM - 10:00 PM',

@@ -8,6 +8,11 @@ export const metadata: Metadata = {
   title: "Shubhdeep Marketplace — Quality Stationery & Office Supplies",
   description:
     "Your trusted online marketplace for notebooks, pens, art supplies, school kits, and office essentials.",
+  icons: {
+    icon: "/logo.jpg",
+    shortcut: "/logo.jpg",
+    apple: "/logo.jpg",
+  },
 };
 
 const themeInitScript = `

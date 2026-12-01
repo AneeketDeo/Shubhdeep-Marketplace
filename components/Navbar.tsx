@@ -113,7 +113,7 @@ export function Navbar() {
       <div className="container mx-auto px-4">
         <div className="flex flex-wrap items-center justify-between gap-3 py-3 md:py-0 md:h-18">
           <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="relative h-10 w-10 rounded-lg overflow-hidden border border-indigo-100 dark:border-slate-700 bg-white flex-shrink-0">
+            <div className="relative h-12 w-12 rounded-xl overflow-hidden border border-indigo-200 dark:border-slate-700 bg-black flex-shrink-0 shadow-sm">
               <Image
                 src="/logo.jpg"
                 alt="Shubhdeep Marketplace logo"
