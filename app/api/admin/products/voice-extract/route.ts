@@ -3,8 +3,10 @@ import { getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
 import { getCategories } from '@/lib/actions/products';
 import {
   SimpleCategory,
+  extractProductLocallyFromTranscript,
   extractWithGemini,
   extractWithGroqLlm,
+  formatCleanAiError,
   isConfiguredApiKey,
   transcribeWithGroqWhisper,
 } from '@/lib/utils/voiceProductAi';
@@ -44,16 +46,6 @@ export async function POST(req: NextRequest) {
     }
 
     const { groqKey, geminiKey, groqConfigured, geminiConfigured } = getAiKeyStatus();
-    if (!groqConfigured && !geminiConfigured) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            'AI Voice Assistant is not configured yet. Please set GROQ_API_KEY or GEMINI_API_KEY in your .env file.',
-        },
-        { status: 503 }
-      );
-    }
 
     const contentType = req.headers.get('content-type') || '';
     let transcript = '';
@@ -110,102 +102,115 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const tryGroqFirst =
-      preferredProvider === 'groq' ||
-      (preferredProvider === 'auto' && groqConfigured);
-
-    let lastError: string | null = null;
-
-    // Path 1: Groq (Whisper audio transcription + Llama structured extraction)
-    if (tryGroqFirst && groqConfigured) {
-      try {
-        let resolvedTranscript = transcript;
-        if (audioFile) {
-          const sttText = await transcribeWithGroqWhisper(
-            groqKey,
-            audioFile,
-            audioFileName
-          );
-          if (sttText) {
-            resolvedTranscript = sttText;
-          }
-        }
-
-        if (!resolvedTranscript || resolvedTranscript.length < 3) {
-          throw new Error('Could not hear clear speech from the audio recording.');
-        }
-
-        const result = await extractWithGroqLlm(groqKey, resolvedTranscript, categories);
+    if (!groqConfigured && !geminiConfigured) {
+      if (transcript.length >= 3) {
         return NextResponse.json({
           ok: true,
-          providerUsed: 'groq',
-          transcript: result.transcript,
-          product: result.product,
-        });
-      } catch (err: unknown) {
-        lastError = err instanceof Error ? err.message : 'Groq extraction failed';
-      }
-    }
-
-    // Path 2: Gemini (supports direct audio upload OR transcript)
-    if (geminiConfigured) {
-      try {
-        const audioBuffer = audioFile
-          ? Buffer.from(await audioFile.arrayBuffer())
-          : undefined;
-        const result = await extractWithGemini({
-          apiKey: geminiKey,
+          providerUsed: 'local-fallback',
+          fallbackNotice:
+            'Cloud AI API key is not configured yet, so fields were parsed smoothly using local smart extraction.',
           transcript,
-          audioBuffer,
-          audioMimeType,
-          categories,
+          product: extractProductLocallyFromTranscript(transcript, categories),
         });
-        return NextResponse.json({
-          ok: true,
-          providerUsed: 'gemini',
-          transcript: result.transcript,
-          product: result.product,
-        });
-      } catch (err: unknown) {
-        lastError = err instanceof Error ? err.message : 'Gemini extraction failed';
       }
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            'AI Voice Assistant is not configured yet. Please add a valid Groq or Gemini API key in .env, or type the product text directly.',
+        },
+        { status: 503 }
+      );
     }
 
-    // Path 3: If preferred was Gemini and failed, try Groq fallback if configured
-    if (!tryGroqFirst && groqConfigured) {
-      try {
-        let resolvedTranscript = transcript;
-        if (audioFile) {
-          const sttText = await transcribeWithGroqWhisper(
-            groqKey,
-            audioFile,
-            audioFileName
-          );
-          if (sttText) resolvedTranscript = sttText;
+    const errors: string[] = [];
+    let resolvedTranscript = transcript;
+
+    const tryGroq = async () => {
+      if (!groqConfigured) return null;
+      let text = resolvedTranscript;
+      if (audioFile) {
+        const sttText = await transcribeWithGroqWhisper(groqKey, audioFile, audioFileName);
+        if (sttText) {
+          text = sttText;
+          resolvedTranscript = sttText;
         }
-        if (resolvedTranscript.length >= 3) {
-          const result = await extractWithGroqLlm(groqKey, resolvedTranscript, categories);
+      }
+      if (!text || text.length < 3) {
+        throw new Error('Could not capture clear speech from the audio.');
+      }
+      const res = await extractWithGroqLlm(groqKey, text, categories);
+      return { providerUsed: 'groq', ...res };
+    };
+
+    const tryGemini = async () => {
+      if (!geminiConfigured) return null;
+      const audioBuffer = audioFile ? Buffer.from(await audioFile.arrayBuffer()) : undefined;
+      const res = await extractWithGemini({
+        apiKey: geminiKey,
+        transcript: resolvedTranscript,
+        audioBuffer,
+        audioMimeType,
+        categories,
+      });
+      if (res.transcript) {
+        resolvedTranscript = res.transcript;
+      }
+      return { providerUsed: 'gemini', ...res };
+    };
+
+    const steps =
+      preferredProvider === 'gemini'
+        ? [tryGemini, tryGroq]
+        : [tryGroq, tryGemini];
+
+    for (const step of steps) {
+      try {
+        const result = await step();
+        if (result) {
           return NextResponse.json({
             ok: true,
-            providerUsed: 'groq',
+            providerUsed: result.providerUsed,
+            fallbackNotice:
+              errors.length > 0
+                ? `Primary AI provider failed, automatically switched to ${result.providerUsed.toUpperCase()}.`
+                : undefined,
             transcript: result.transcript,
             product: result.product,
           });
         }
       } catch (err: unknown) {
-        lastError = err instanceof Error ? err.message : lastError;
+        const msg = err instanceof Error ? err.message : 'AI provider unavailable';
+        errors.push(formatCleanAiError(msg));
       }
+    }
+
+    // Final smooth fallback: deterministic local parser whenever transcript text exists
+    if (resolvedTranscript && resolvedTranscript.length >= 3) {
+      return NextResponse.json({
+        ok: true,
+        providerUsed: 'local-fallback',
+        fallbackNotice:
+          'Cloud AI providers could not process right now, so fields were parsed smoothly via local fallback.',
+        transcript: resolvedTranscript,
+        product: extractProductLocallyFromTranscript(resolvedTranscript, categories),
+      });
     }
 
     return NextResponse.json(
       {
         ok: false,
-        error: lastError || 'AI extraction failed. Please check your API key configuration.',
+        error:
+          errors[0] ||
+          'Voice AI extraction failed cleanly. Please type or edit your product details below and retry.',
       },
       { status: 502 }
     );
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Voice AI request failed';
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json(
+      { ok: false, error: formatCleanAiError(message) },
+      { status: 500 }
+    );
   }
 }

@@ -163,35 +163,140 @@ ${catList}
 Never invent prices or stock counts that were not dictated. Use null for missing numeric fields. Do not include markdown or em dashes.`;
 }
 
+export function formatCleanAiError(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return 'AI extraction encountered an unexpected error.';
+
+  try {
+    const jsonStart = trimmed.indexOf('{');
+    if (jsonStart !== -1) {
+      const parsed = JSON.parse(trimmed.slice(jsonStart)) as {
+        error?: { message?: string; status?: string };
+      };
+      if (parsed?.error?.message) {
+        return parsed.error.message.split('\n')[0].slice(0, 220);
+      }
+    }
+  } catch {
+    // Ignore JSON parse fallback
+  }
+
+  return trimmed.slice(0, 220);
+}
+
+export function extractProductLocallyFromTranscript(
+  transcript: string,
+  categories: SimpleCategory[]
+): ExtractedProductFields {
+  const clean = transcript.replace(/\s+/g, ' ').trim();
+
+  // Extract MRP
+  const mrpMatch = clean.match(/\b(?:m\.?r\.?p\.?|maximum retail price)\s*(?:is|of|:|=)?\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)/i);
+  let mrp = mrpMatch ? Number(mrpMatch[1]) : undefined;
+
+  // Extract selling price
+  const priceMatch =
+    clean.match(/\b(?:selling\s+price|price|rate|cost)\s*(?:is|of|:|=)?\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)/i) ||
+    clean.match(/(?:₹|rs\.?|inr)\s*(\d+(?:\.\d{1,2})?)/i) ||
+    clean.match(/(\d+(?:\.\d{1,2})?)\s*(?:rupees|rs\.?|inr)\b/i);
+  const price = priceMatch ? Number(priceMatch[1]) : undefined;
+
+  if (mrp !== undefined && price !== undefined && mrp < price) {
+    mrp = undefined;
+  }
+
+  // Extract stock
+  let stock: number | undefined;
+  if (/\bout of stock\b/i.test(clean)) {
+    stock = 0;
+  } else {
+    const stockMatch =
+      clean.match(/\b(?:stock|qty|quantity|inventory)\s*(?:is|of|:|=)?\s*(\d+)\b/i) ||
+      clean.match(/\b(\d+)\s*(?:pieces|pcs|units|items|packs|packets|boxes)\b/i);
+    if (stockMatch) {
+      stock = Math.max(0, Math.floor(Number(stockMatch[1])));
+    }
+  }
+
+  // Extract category
+  const catExplicitMatch = clean.match(/\bcategory\s*(?:is|:|=)?\s*([a-zA-Z0-9 &/-]{2,40})/i);
+  let matchedCat = catExplicitMatch
+    ? matchCategory(catExplicitMatch[1], categories)
+    : undefined;
+  if (!matchedCat) {
+    matchedCat = categories.find((c) =>
+      clean.toLowerCase().includes(c.name.toLowerCase())
+    );
+  }
+
+  // Strip numeric/category commands cleanly to form title & description
+  const stripped = clean
+    .replace(/\b(?:selling\s+price|price|rate|cost)\s*(?:is|of|:|=)?\s*(?:₹|rs\.?|inr)?\s*\d+(?:\.\d{1,2})?\s*(?:rupees|rs\.?|inr)?/gi, '')
+    .replace(/\b(?:m\.?r\.?p\.?|maximum retail price)\s*(?:is|of|:|=)?\s*(?:₹|rs\.?|inr)?\s*\d+(?:\.\d{1,2})?\s*(?:rupees|rs\.?|inr)?/gi, '')
+    .replace(/\b(?:stock|qty|quantity|inventory)\s*(?:is|of|:|=)?\s*\d+\s*(?:pieces|pcs|units|items|packs|packets|boxes)?/gi, '')
+    .replace(/\b\d+\s*(?:pieces|pcs|units|items|packs|packets|boxes)\b/gi, '')
+    .replace(/\bcategory\s*(?:is|:|=)?\s*[a-zA-Z0-9 &/-]{2,40}/gi, '')
+    .replace(/\bout of stock\b/gi, '')
+    .replace(/^[,.\s-]+|[,.\s-]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  const rawTitle = stripped.split(/[,.]/)[0]?.trim() || clean.slice(0, 60).trim();
+  const title = rawTitle ? rawTitle.slice(0, 90) : undefined;
+  const description = clean || title;
+
+  return normalizeExtractedProduct(
+    {
+      title,
+      description,
+      price,
+      mrp,
+      stock,
+      category_id: matchedCat?.id,
+      category_name: matchedCat?.name,
+    },
+    categories
+  );
+}
+
 export async function transcribeWithGroqWhisper(
   apiKey: string,
   audioBlob: Blob,
   fileName = 'dictation.webm'
 ): Promise<string> {
-  const form = new FormData();
-  form.append('file', audioBlob, fileName);
-  form.append('model', 'whisper-large-v3-turbo');
-  form.append('language', 'en');
-  form.append(
-    'prompt',
-    'Shubhdeep stationery product dictation: notebook, pen, gel, spiral, MRP, rupees, stock quantity.'
-  );
+  const models = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+  let lastError = 'Groq Whisper transcription failed';
 
-  const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: form,
-  });
+  for (const model of models) {
+    const form = new FormData();
+    form.append('file', audioBlob, fileName);
+    form.append('model', model);
+    form.append('language', 'en');
+    form.append(
+      'prompt',
+      'Shubhdeep stationery product dictation: notebook, pen, gel, spiral, MRP, rupees, stock quantity.'
+    );
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Groq Whisper transcription failed (${res.status}): ${errText}`);
+    const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: form,
+    });
+
+    if (res.ok) {
+      const data = (await res.json()) as { text?: string };
+      const text = (data.text || '').trim();
+      if (text) return text;
+    } else {
+      const errText = await res.text();
+      lastError = `Groq Whisper (${model}) failed (${res.status}): ${formatCleanAiError(errText)}`;
+      if (res.status === 401 || res.status === 403) break;
+    }
   }
 
-  const data = (await res.json()) as { text?: string };
-  return (data.text || '').trim();
+  throw new Error(lastError);
 }
 
 export async function extractWithGroqLlm(
@@ -200,41 +305,115 @@ export async function extractWithGroqLlm(
   categories: SimpleCategory[]
 ): Promise<{ product: ExtractedProductFields; transcript: string }> {
   const systemPrompt = buildExtractionSystemPrompt(categories);
+  const candidateModels = Array.from(
+    new Set(
+      [
+        (process.env.GROQ_MODEL || '').trim(),
+        'llama-3.3-70b-versatile',
+        'llama-3.1-8b-instant',
+      ].filter(Boolean)
+    )
+  );
 
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+  let lastError = 'Groq extraction failed';
+
+  for (const model of candidateModels) {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          {
+            role: 'user',
+            content: `Admin dictation transcript:\n"${transcript}"`,
+          },
+        ],
+      }),
+    });
+
+    if (res.ok) {
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = data.choices?.[0]?.message?.content || '{}';
+      const parsed = parseAiJsonObject(content);
+
+      return {
+        transcript,
+        product: normalizeExtractedProduct(parsed, categories),
+      };
+    }
+
+    const errText = await res.text();
+    lastError = `Groq (${model}) failed (${res.status}): ${formatCleanAiError(errText)}`;
+    if (res.status === 401 || res.status === 403) break;
+  }
+
+  throw new Error(lastError);
+}
+
+async function discoverGeminiFlashModel(apiKey: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+        apiKey
+      )}`
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      models?: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+    const candidates = (data.models || []).filter((m) =>
+      m.supportedGenerationMethods?.includes('generateContent')
+    );
+    const preferred =
+      candidates.find((m) => /flash/i.test(m.name || '')) || candidates[0];
+    return preferred?.name ? preferred.name.replace(/^models\//, '') : null;
+  } catch {
+    return null;
+  }
+}
+
+async function callGeminiModel(params: {
+  apiKey: string;
+  model: string;
+  parts: Array<Record<string, unknown>>;
+}): Promise<{ ok: true; data: any } | { ok: false; status: number; message: string }> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    params.model
+  )}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+
+  const res = await fetch(endpoint, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: systemPrompt },
-        {
-          role: 'user',
-          content: `Admin dictation transcript:\n"${transcript}"`,
-        },
-      ],
+      contents: [{ role: 'user', parts: params.parts }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+      },
     }),
   });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Groq extraction failed (${res.status}): ${errText}`);
+  if (res.ok) {
+    return { ok: true, data: await res.json() };
   }
 
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const content = data.choices?.[0]?.message?.content || '{}';
-  const parsed = parseAiJsonObject(content);
-
+  const errText = await res.text();
   return {
-    transcript,
-    product: normalizeExtractedProduct(parsed, categories),
+    ok: false,
+    status: res.status,
+    message: `Gemini (${params.model}) failed (${res.status}): ${formatCleanAiError(errText)}`,
   };
 }
 
@@ -266,41 +445,77 @@ export async function extractWithGemini(params: {
     });
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-    params.apiKey
-  )}`;
+  const candidateModels = Array.from(
+    new Set(
+      [
+        (process.env.GEMINI_MODEL || '').trim(),
+        'gemini-3.8-flash',
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-2.0-flash',
+      ].filter(Boolean)
+    )
+  );
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
-      },
-    }),
-  });
+  let lastError = 'Gemini extraction failed';
+  let sawOnly404 = true;
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini extraction failed (${res.status}): ${errText}`);
+  for (const model of candidateModels) {
+    const attempt = await callGeminiModel({
+      apiKey: params.apiKey,
+      model,
+      parts,
+    });
+
+    if (attempt.ok) {
+      const content =
+        attempt.data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      const parsed = parseAiJsonObject(content);
+      const resolvedTranscript =
+        (typeof parsed.transcript === 'string' && parsed.transcript.trim()) ||
+        params.transcript ||
+        '';
+
+      return {
+        transcript: resolvedTranscript,
+        product: normalizeExtractedProduct(parsed, params.categories),
+      };
+    }
+
+    lastError = attempt.message;
+    if (attempt.status !== 404) {
+      sawOnly404 = false;
+    }
+    if (attempt.status === 401 || attempt.status === 403) {
+      break;
+    }
   }
 
-  const data = (await res.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
-  const content = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-  const parsed = parseAiJsonObject(content);
-  const resolvedTranscript =
-    (typeof parsed.transcript === 'string' && parsed.transcript.trim()) ||
-    params.transcript ||
-    '';
+  // If all hardcoded models returned 404, query Gemini models endpoint to discover any available model
+  if (sawOnly404) {
+    const discovered = await discoverGeminiFlashModel(params.apiKey);
+    if (discovered && !candidateModels.includes(discovered)) {
+      const retry = await callGeminiModel({
+        apiKey: params.apiKey,
+        model: discovered,
+        parts,
+      });
+      if (retry.ok) {
+        const content =
+          retry.data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = parseAiJsonObject(content);
+        const resolvedTranscript =
+          (typeof parsed.transcript === 'string' && parsed.transcript.trim()) ||
+          params.transcript ||
+          '';
+        return {
+          transcript: resolvedTranscript,
+          product: normalizeExtractedProduct(parsed, params.categories),
+        };
+      }
+      lastError = retry.message;
+    }
+  }
 
-  return {
-    transcript: resolvedTranscript,
-    product: normalizeExtractedProduct(parsed, params.categories),
-  };
+  throw new Error(lastError);
 }

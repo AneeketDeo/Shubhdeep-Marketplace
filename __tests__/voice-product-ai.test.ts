@@ -70,7 +70,7 @@ describe('Admin Side: AI Voice Product Assistant', () => {
     expect(badMrp.mrp).toBeUndefined();
   });
 
-  it('rejects unauthenticated and non-admin requests with 401 and handles missing AI keys with 503', async () => {
+  it('rejects unauthenticated and non-admin requests with 401 and falls back locally when API keys are absent', async () => {
     mocks.getCurrentUserMock.mockResolvedValueOnce(null);
     const unauthGet = await GET();
     expect(unauthGet.status).toBe(401);
@@ -88,14 +88,104 @@ describe('Admin Side: AI Voice Product Assistant', () => {
 
     mocks.getCurrentUserMock.mockResolvedValueOnce({ id: 'admin-1', email: 'admin@example.com' });
     mocks.isAdminEmailMock.mockResolvedValueOnce(true);
+    mocks.getCategoriesMock.mockResolvedValueOnce([{ id: 'cat-nb', name: 'Notebooks' }]);
     const noKeyPost = await POST(
       new NextRequest('http://localhost/api/admin/products/voice-extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript: 'Notebook 100 rupees' }),
+        body: JSON.stringify({
+          transcript: 'Spiral Notebook, selling price 100 rupees, mrp 130, stock 20, category Notebooks',
+        }),
       })
     );
-    expect(noKeyPost.status).toBe(503);
+    expect(noKeyPost.status).toBe(200);
+    const noKeyJson = await noKeyPost.json();
+    expect(noKeyJson.providerUsed).toBe('local-fallback');
+    expect(noKeyJson.product.price).toBe(100);
+    expect(noKeyJson.product.mrp).toBe(130);
+    expect(noKeyJson.product.stock).toBe(20);
+    expect(noKeyJson.product.category_id).toBe('cat-nb');
+  });
+
+  it('cascades Gemini 404 model deprecation smoothly and falls back cleanly on total AI failure', async () => {
+    process.env.GEMINI_API_KEY = 'AIzaMockKey_ValidLength_123456';
+    mocks.getCurrentUserMock.mockResolvedValue({ id: 'admin-1', email: 'admin@example.com' });
+    mocks.isAdminEmailMock.mockResolvedValue(true);
+    mocks.getCategoriesMock.mockResolvedValue([{ id: 'cat-pen', name: 'Pens' }]);
+
+    // First Gemini model returns 404, second returns 200
+    let calls = 0;
+    global.fetch = vi.fn().mockImplementation(async () => {
+      calls++;
+      if (calls === 1) {
+        return new Response(
+          JSON.stringify({ error: { code: 404, message: 'Model deprecated' } }),
+          { status: 404 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      title: 'Pilot Gel Pen',
+                      description: 'Smooth 0.5mm blue ink pen.',
+                      price: 45,
+                      mrp: 50,
+                      stock: 60,
+                      category_id: 'cat-pen',
+                      category_name: 'Pens',
+                      assistantReply: 'Filled Pilot Gel Pen details.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }) as unknown as typeof fetch;
+
+    const okRes = await POST(
+      new NextRequest('http://localhost/api/admin/products/voice-extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'gemini',
+          transcript: 'Pilot Gel Pen price 45 mrp 50 stock 60 Pens',
+        }),
+      })
+    );
+    const okJson = await okRes.json();
+    expect(okRes.status).toBe(200);
+    expect(okJson.providerUsed).toBe('gemini');
+    expect(okJson.product.title).toBe('Pilot Gel Pen');
+
+    // If all remote Gemini calls fail with 500, route still smoothly resolves via local-fallback
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue(new Response('Service Unavailable', { status: 503 })) as unknown as typeof fetch;
+
+    const fallbackRes = await POST(
+      new NextRequest('http://localhost/api/admin/products/voice-extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'gemini',
+          transcript: 'Gel Ink Pen price 25 mrp 30 stock 40 category Pens',
+        }),
+      })
+    );
+    const fallbackJson = await fallbackRes.json();
+    expect(fallbackRes.status).toBe(200);
+    expect(fallbackJson.providerUsed).toBe('local-fallback');
+    expect(fallbackJson.product.price).toBe(25);
+    expect(fallbackJson.product.mrp).toBe(30);
+    expect(fallbackJson.product.stock).toBe(40);
   });
 
   it('extracts structured product details via Groq when configured for admin requests', async () => {

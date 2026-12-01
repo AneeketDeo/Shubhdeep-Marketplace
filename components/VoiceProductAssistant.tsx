@@ -162,9 +162,15 @@ export function VoiceProductAssistant({
       const replyText =
         data.product.assistantReply ||
         'Product fields filled. Please upload product image(s) manually.';
+      const providerBadge =
+        data.providerUsed === 'local-fallback'
+          ? 'Local Fallback'
+          : String(data.providerUsed || 'AI').toUpperCase();
       setStatusMessage({
         type: 'success',
-        text: `${replyText} (${String(data.providerUsed || 'AI').toUpperCase()})`,
+        text: data.fallbackNotice
+          ? `${data.fallbackNotice} ${replyText}`
+          : `${replyText} (${providerBadge})`,
       });
       showToast('AI filled product details! Add images to publish.', {
         type: 'success',
