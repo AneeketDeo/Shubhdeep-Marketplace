@@ -65,8 +65,8 @@ export default async function HomePage() {
             <Truck className="h-6 w-6" />
           </div>
           <div>
-            <h3 className="font-semibold text-sm text-gray-900">Free Pan-India Shipping</h3>
-            <p className="text-xs text-gray-600">Fast dispatch on all stationery orders</p>
+            <h3 className="font-semibold text-sm text-gray-900">Free Shipping on First Order</h3>
+            <p className="text-xs text-gray-600">Standard ₹49 shipping from your 2nd order onward</p>
           </div>
         </div>
         <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">

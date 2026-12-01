@@ -52,6 +52,13 @@ export function buildInvoiceData(order: Order): InvoiceData {
 
   const computedSubtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
   const totalAmount = Number(order.total_amount ?? computedSubtotal);
+  const netAdjustment = Math.round((totalAmount - computedSubtotal) * 100) / 100;
+  const shippingLabel =
+    netAdjustment > 0
+      ? `Rs. ${netAdjustment.toFixed(2)}`
+      : netAdjustment < 0
+        ? `- Rs. ${Math.abs(netAdjustment).toFixed(2)}`
+        : 'FREE';
 
   const addr = order.address;
   const formattedAddress = addr
@@ -78,7 +85,7 @@ export function buildInvoiceData(order: Order): InvoiceData {
     },
     items,
     subtotal: computedSubtotal > 0 ? computedSubtotal : totalAmount,
-    shippingLabel: 'FREE',
+    shippingLabel,
     totalAmount,
     fileName: `Invoice_${shortId}.pdf`,
   };

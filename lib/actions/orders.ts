@@ -8,6 +8,45 @@ import { Order, OrderStatus, Address } from '@/lib/types/database';
 import { verifyRazorpaySignature } from '@/lib/utils/razorpay';
 import { calculatePlanBillingTotal } from '@/lib/utils/billing';
 import { createRequestId, logAppEvent } from '@/lib/utils/logger';
+import { calculateShippingCost } from '@/lib/utils/shipping';
+
+export async function getUserPriorOrderCount(
+  userId: string,
+  clientOverride?: ReturnType<typeof createAdminClient>
+): Promise<number> {
+  if (!userId) return 0;
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return 0;
+  }
+
+  try {
+    const adminSupabase = clientOverride || createAdminClient();
+    const ordersQuery = adminSupabase.from('orders') as unknown as {
+      select?: (
+        cols: string,
+        opts: { count: 'exact'; head: boolean }
+      ) => {
+        eq: (col: string, val: string) => {
+          neq: (col: string, val: string) => Promise<{ count: number | null; error: unknown }>;
+        };
+      };
+    };
+
+    if (typeof ordersQuery?.select !== 'function') {
+      return 0;
+    }
+
+    const { count, error } = await ordersQuery
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .neq('status', 'cancelled');
+
+    if (error) return 0;
+    return Math.max(0, Number(count || 0));
+  } catch {
+    return 0;
+  }
+}
 
 async function restoreOrderStock(
   adminSupabase: ReturnType<typeof createAdminClient>,
@@ -176,7 +215,12 @@ export async function createOrder(data: {
     );
     const promoSummary = calculatePlanBillingTotal(rawSubtotal, data.promoCode);
     const safeDiscount = Math.min(Math.max(0, rawSubtotal - 1), promoSummary.discountAmount);
-    const totalAmount = Math.max(1, Math.round((rawSubtotal - safeDiscount) * 100) / 100);
+    const priorOrderCount = await getUserPriorOrderCount(effectiveUserId, adminSupabase);
+    const { shippingFee, isFirstOrderFree } = calculateShippingCost(priorOrderCount);
+    const totalAmount = Math.max(
+      1,
+      Math.round((rawSubtotal - safeDiscount + shippingFee) * 100) / 100
+    );
 
     const { data: orderData, error: orderError } = await adminSupabase
       .from('orders')
@@ -248,6 +292,8 @@ export async function createOrder(data: {
         orderId: orderData.id,
         paymentMethod: data.paymentMethod,
         totalAmount,
+        shippingFee,
+        isFirstOrderFree,
         itemCount: verifiedItems.length,
         promoCode: data.promoCode || null,
       },

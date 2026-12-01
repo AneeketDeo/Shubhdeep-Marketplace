@@ -12,9 +12,42 @@ export type LogCategory =
   | 'billing'
   | 'system';
 
+export const SOC2_LOG_RETENTION_DAYS = Math.max(
+  365,
+  Number(process.env.LOG_RETENTION_DAYS || 365) || 365
+);
+
+export function computeRetainUntilIso(
+  from = new Date(),
+  retentionDays = SOC2_LOG_RETENTION_DAYS
+): string {
+  const safeDays = Math.max(365, Math.floor(retentionDays));
+  return new Date(from.getTime() + safeDays * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function getRetentionCutoffIso(
+  now = new Date(),
+  retentionDays = SOC2_LOG_RETENTION_DAYS
+): string {
+  const safeDays = Math.max(365, Math.floor(retentionDays));
+  return new Date(now.getTime() - safeDays * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function isLogExpiredForRetention(
+  createdAtIso: string,
+  now = new Date(),
+  retentionDays = SOC2_LOG_RETENTION_DAYS
+): boolean {
+  const createdMs = Date.parse(createdAtIso);
+  if (!Number.isFinite(createdMs)) return false;
+  const safeDays = Math.max(365, Math.floor(retentionDays));
+  return now.getTime() - createdMs > safeDays * 24 * 60 * 60 * 1000;
+}
+
 export type StructuredLogEntry = {
   id: string;
   created_at: string;
+  retain_until?: string | null;
   level: LogLevel;
   category: LogCategory;
   event: string;
@@ -99,7 +132,7 @@ async function persistLogToDb(entry: StructuredLogEntry): Promise<void> {
 
   try {
     const adminSupabase = createAdminClient();
-    const { error } = await adminSupabase.from('application_logs').insert({
+    const baseRow = {
       level: entry.level,
       category: entry.category,
       event: entry.event,
@@ -110,7 +143,17 @@ async function persistLogToDb(entry: StructuredLogEntry): Promise<void> {
       duration_ms: entry.duration_ms ?? null,
       metadata: entry.metadata,
       created_at: entry.created_at,
+    };
+
+    let { error } = await adminSupabase.from('application_logs').insert({
+      ...baseRow,
+      retain_until: entry.retain_until || computeRetainUntilIso(new Date(entry.created_at)),
     });
+
+    if (error && error.message?.toLowerCase().includes('retain_until')) {
+      const retry = await adminSupabase.from('application_logs').insert(baseRow);
+      error = retry.error;
+    }
 
     if (!error) return;
     if (!isMissingLogsTableError(error)) return;
@@ -155,9 +198,11 @@ export type LogEventInput = {
 
 export async function logAppEvent(input: LogEventInput): Promise<StructuredLogEntry> {
   const level: LogLevel = input.level || 'info';
+  const now = new Date();
   const entry: StructuredLogEntry = {
     id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    created_at: new Date().toISOString(),
+    created_at: now.toISOString(),
+    retain_until: computeRetainUntilIso(now),
     level,
     category: input.category,
     event: input.event,
@@ -197,13 +242,24 @@ export async function readApplicationLogs(filters?: {
   category?: string;
   search?: string;
   limit?: number;
-}): Promise<{ logs: StructuredLogEntry[]; source: 'table' | 'buffer' | 'none' }> {
+}): Promise<{
+  logs: StructuredLogEntry[];
+  source: 'table' | 'buffer' | 'none';
+  retentionDays: number;
+  expiredCount: number;
+}> {
   if (!hasSupabaseAdminEnv()) {
-    return { logs: [], source: 'none' };
+    return {
+      logs: [],
+      source: 'none',
+      retentionDays: SOC2_LOG_RETENTION_DAYS,
+      expiredCount: 0,
+    };
   }
 
   const limit = Math.min(Math.max(1, filters?.limit || 100), 250);
   const adminSupabase = createAdminClient();
+  const cutoffIso = getRetentionCutoffIso();
 
   let query = adminSupabase
     .from('application_logs')
@@ -231,11 +287,33 @@ export async function readApplicationLogs(filters?: {
           JSON.stringify(l.metadata || {}).toLowerCase().includes(q)
       );
     }
-    return { logs, source: 'table' };
+
+    let expiredCount = 0;
+    try {
+      const { count } = await adminSupabase
+        .from('application_logs')
+        .select('id', { count: 'exact', head: true })
+        .lt('created_at', cutoffIso);
+      expiredCount = Number(count || 0);
+    } catch {
+      expiredCount = logs.filter((l) => isLogExpiredForRetention(l.created_at)).length;
+    }
+
+    return {
+      logs,
+      source: 'table',
+      retentionDays: SOC2_LOG_RETENTION_DAYS,
+      expiredCount,
+    };
   }
 
   if (!isMissingLogsTableError(error)) {
-    return { logs: [], source: 'none' };
+    return {
+      logs: [],
+      source: 'none',
+      retentionDays: SOC2_LOG_RETENTION_DAYS,
+      expiredCount: 0,
+    };
   }
 
   const { data: settingRow } = await adminSupabase
@@ -244,9 +322,12 @@ export async function readApplicationLogs(filters?: {
     .eq('key', LOG_BUFFER_KEY)
     .maybeSingle();
 
-  let bufferLogs = Array.isArray(settingRow?.value)
+  const allBufferLogs = Array.isArray(settingRow?.value)
     ? (settingRow.value as StructuredLogEntry[])
     : [];
+  const expiredCount = allBufferLogs.filter((l) => isLogExpiredForRetention(l.created_at)).length;
+
+  let bufferLogs = [...allBufferLogs];
 
   if (filters?.level && filters.level !== 'all') {
     bufferLogs = bufferLogs.filter((l) => l.level === filters.level);
@@ -264,26 +345,82 @@ export async function readApplicationLogs(filters?: {
     );
   }
 
-  return { logs: bufferLogs.slice(0, limit), source: 'buffer' };
+  return {
+    logs: bufferLogs.slice(0, limit),
+    source: 'buffer',
+    retentionDays: SOC2_LOG_RETENTION_DAYS,
+    expiredCount,
+  };
 }
 
-export async function clearApplicationLogs(): Promise<void> {
-  if (!hasSupabaseAdminEnv()) return;
+/**
+ * SOC 2 Audit Retention Cleanup: deletes ONLY logs older than SOC2_LOG_RETENTION_DAYS (365 days minimum),
+ * ensuring active audit logs inside the retention window cannot be arbitrarily purged.
+ */
+export async function pruneExpiredApplicationLogs(): Promise<{
+  prunedCount: number;
+  retentionDays: number;
+  cutoffDate: string;
+}> {
+  const cutoffDate = getRetentionCutoffIso();
+  if (!hasSupabaseAdminEnv()) {
+    return {
+      prunedCount: 0,
+      retentionDays: SOC2_LOG_RETENTION_DAYS,
+      cutoffDate,
+    };
+  }
+
   const adminSupabase = createAdminClient();
 
-  const { error } = await adminSupabase
+  const { data: deletedRows, error } = await adminSupabase
     .from('application_logs')
     .delete()
-    .neq('level', '__never__');
+    .lt('created_at', cutoffDate)
+    .select('id');
 
-  if (error && isMissingLogsTableError(error)) {
-    await adminSupabase.from('settings').upsert(
-      {
-        key: LOG_BUFFER_KEY,
-        value: [],
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'key' }
-    );
+  if (!error) {
+    return {
+      prunedCount: Array.isArray(deletedRows) ? deletedRows.length : 0,
+      retentionDays: SOC2_LOG_RETENTION_DAYS,
+      cutoffDate,
+    };
   }
+
+  if (isMissingLogsTableError(error)) {
+    const { data: settingRow } = await adminSupabase
+      .from('settings')
+      .select('value')
+      .eq('key', LOG_BUFFER_KEY)
+      .maybeSingle();
+
+    const prevList = Array.isArray(settingRow?.value)
+      ? (settingRow.value as StructuredLogEntry[])
+      : [];
+    const retained = prevList.filter((l) => !isLogExpiredForRetention(l.created_at));
+    const prunedCount = prevList.length - retained.length;
+
+    if (prunedCount > 0) {
+      await adminSupabase.from('settings').upsert(
+        {
+          key: LOG_BUFFER_KEY,
+          value: retained,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+    }
+
+    return {
+      prunedCount,
+      retentionDays: SOC2_LOG_RETENTION_DAYS,
+      cutoffDate,
+    };
+  }
+
+  return {
+    prunedCount: 0,
+    retentionDays: SOC2_LOG_RETENTION_DAYS,
+    cutoffDate,
+  };
 }

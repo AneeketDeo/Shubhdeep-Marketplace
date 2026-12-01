@@ -62,10 +62,11 @@ BEGIN
   END IF;
 END $$;
 
--- 7. Structured application & audit logs
+-- 7. Structured application & audit logs (SOC 2: 365-day retention policy)
 CREATE TABLE IF NOT EXISTS application_logs (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  retain_until TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT (NOW() + INTERVAL '365 days'),
   level TEXT NOT NULL CHECK (level IN ('debug', 'info', 'warn', 'error')),
   category TEXT NOT NULL,
   event TEXT NOT NULL,
@@ -77,7 +78,10 @@ CREATE TABLE IF NOT EXISTS application_logs (
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 
+ALTER TABLE application_logs ADD COLUMN IF NOT EXISTS retain_until TIMESTAMP WITH TIME ZONE DEFAULT (NOW() + INTERVAL '365 days');
+
 CREATE INDEX IF NOT EXISTS idx_application_logs_created_at ON application_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_application_logs_retain_until ON application_logs (retain_until);
 CREATE INDEX IF NOT EXISTS idx_application_logs_level_category ON application_logs (level, category);
 
 ALTER TABLE application_logs ENABLE ROW LEVEL SECURITY;

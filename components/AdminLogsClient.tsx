@@ -3,17 +3,32 @@
 import { useState } from 'react';
 import { StructuredLogEntry } from '@/lib/utils/logger';
 import { useAppAuth } from '@/components/Providers';
-import { RefreshCw, Trash2, Search, Database, AlertCircle } from 'lucide-react';
+import {
+  RefreshCw,
+  Trash2,
+  Search,
+  Database,
+  AlertCircle,
+  ShieldCheck,
+} from 'lucide-react';
 
 type AdminLogsClientProps = {
   initialLogs: StructuredLogEntry[];
   initialSource: 'table' | 'buffer' | 'none';
+  retentionDays: number;
+  initialExpiredCount: number;
 };
 
-export function AdminLogsClient({ initialLogs, initialSource }: AdminLogsClientProps) {
+export function AdminLogsClient({
+  initialLogs,
+  initialSource,
+  retentionDays,
+  initialExpiredCount,
+}: AdminLogsClientProps) {
   const { showToast } = useAppAuth();
   const [logs, setLogs] = useState<StructuredLogEntry[]>(initialLogs);
   const [source, setSource] = useState(initialSource);
+  const [expiredCount, setExpiredCount] = useState(initialExpiredCount);
   const [level, setLevel] = useState('all');
   const [category, setCategory] = useState('all');
   const [search, setSearch] = useState('');
@@ -37,6 +52,7 @@ export function AdminLogsClient({ initialLogs, initialSource }: AdminLogsClientP
       if (res.ok && data.ok) {
         setLogs(data.logs || []);
         setSource(data.source || 'none');
+        setExpiredCount(Number(data.expiredCount || 0));
       } else {
         showToast(data.error || 'Failed to load logs', { type: 'error' });
       }
@@ -47,16 +63,26 @@ export function AdminLogsClient({ initialLogs, initialSource }: AdminLogsClientP
     }
   };
 
-  const handleClear = async () => {
-    if (!confirm('Clear all stored database logs?')) return;
+  const handlePruneExpired = async () => {
+    if (
+      !confirm(
+        `Prune only expired logs older than ${retentionDays} days? Active logs within the ${retentionDays}-day SOC 2 audit window will remain preserved.`
+      )
+    ) {
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch('/api/admin/logs', { method: 'DELETE' });
-      if (res.ok) {
-        showToast('Logs cleared', { type: 'info' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        showToast(
+          `Pruned ${data.prunedCount || 0} expired log(s) older than ${data.retentionDays} days`,
+          { type: 'info' }
+        );
         await fetchLogs();
       } else {
-        showToast('Failed to clear logs', { type: 'error' });
+        showToast('Failed to prune expired logs', { type: 'error' });
       }
     } finally {
       setLoading(false);
@@ -86,6 +112,10 @@ export function AdminLogsClient({ initialLogs, initialSource }: AdminLogsClientP
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-semibold">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+            SOC 2 Retention: {retentionDays} Days
+          </span>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-gray-800 border border-gray-200 text-xs font-semibold">
             <Database className="h-3.5 w-3.5 text-indigo-700" />
             {source === 'table'
@@ -105,12 +135,17 @@ export function AdminLogsClient({ initialLogs, initialSource }: AdminLogsClientP
           </button>
           <button
             type="button"
-            disabled={loading || logs.length === 0}
-            onClick={handleClear}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-200 bg-white text-red-700 text-xs font-semibold hover:bg-red-50 disabled:opacity-50"
+            disabled={loading || expiredCount === 0}
+            title={
+              expiredCount === 0
+                ? `All current logs are protected within the ${retentionDays}-day SOC 2 audit retention window`
+                : `Delete ${expiredCount} log(s) older than ${retentionDays} days`
+            }
+            onClick={handlePruneExpired}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-200 bg-white text-red-700 text-xs font-semibold hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            Clear
+            Prune Expired (&gt;{retentionDays}d: {expiredCount})
           </button>
         </div>
       </div>
@@ -182,8 +217,8 @@ export function AdminLogsClient({ initialLogs, initialSource }: AdminLogsClientP
           <AlertCircle className="h-8 w-8 text-gray-400 mx-auto" />
           <p className="font-semibold">No logs recorded yet for the selected filters.</p>
           <p className="text-xs text-gray-500">
-            Voice AI extractions, payment checks, orders, and admin updates are logged here
-            automatically.
+            Voice AI extractions, payment checks, orders, and admin updates are retained for{' '}
+            {retentionDays} days under our audit log retention policy.
           </p>
         </div>
       ) : (
@@ -218,11 +253,16 @@ export function AdminLogsClient({ initialLogs, initialSource }: AdminLogsClientP
 
               <p className="text-sm text-gray-800">{log.message}</p>
 
-              {(log.actor_email || log.request_id) && (
+              {(log.actor_email || log.request_id || log.retain_until) && (
                 <p className="text-xs text-gray-500">
                   {log.actor_email ? `Actor: ${log.actor_email}` : ''}
                   {log.actor_email && log.request_id ? ' | ' : ''}
                   {log.request_id ? `Trace: ${log.request_id}` : ''}
+                  {log.retain_until
+                    ? `${log.actor_email || log.request_id ? ' | ' : ''}Retain until: ${new Date(
+                        log.retain_until
+                      ).toLocaleDateString('en-IN')}`
+                    : ''}
                 </p>
               )}
 

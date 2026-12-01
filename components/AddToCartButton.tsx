@@ -33,7 +33,7 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
     [product.title, product.category?.name]
   );
 
-  const [variant, setVariant] = useState<ProductVariantSelection>(() =>
+  const [variant, setVariant] = useState<ProductVariantSelection | undefined>(() =>
     getDefaultVariantSelection(product.title, product.category?.name)
   );
 
@@ -76,8 +76,9 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
 
     setAdded(true);
     setQuantity(1);
+    const variantLabel = formatVariantLabel(variant);
     showToast(
-      `Added ${res.addedQuantity} × "${product.title}" (${formatVariantLabel(variant)}) to cart`,
+      `Added ${res.addedQuantity} × "${product.title}"${variantLabel ? ` (${variantLabel})` : ''} to cart`,
       {
         type: 'success',
         actionHref: '/cart',
@@ -90,62 +91,70 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
 
   return (
     <div className="space-y-4">
-      {/* Variant Selectors */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-gray-200 rounded-xl p-3">
-        <div>
-          <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-            Color
-          </label>
-          <select
-            aria-label="Select Color"
-            value={variant.color}
-            onChange={(e) => setVariant((v) => ({ ...v, color: e.target.value }))}
-            className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
-          >
-            {variantOptions.colors.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* Variant Selectors (shown only when product has applicable variations) */}
+      {variantOptions && variant && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-gray-200 rounded-xl p-3">
+          {variantOptions.colors && variantOptions.colors.length > 0 && (
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                Color
+              </label>
+              <select
+                aria-label="Select Color"
+                value={variant.color || variantOptions.colors[0]}
+                onChange={(e) => setVariant((v) => ({ ...(v || {}), color: e.target.value }))}
+                className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+              >
+                {variantOptions.colors.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-        <div>
-          <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-            Size / Pack
-          </label>
-          <select
-            aria-label="Select Size"
-            value={variant.size}
-            onChange={(e) => setVariant((v) => ({ ...v, size: e.target.value }))}
-            className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
-          >
-            {variantOptions.sizes.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </div>
+          {variantOptions.sizes && variantOptions.sizes.length > 0 && (
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                Size / Pack
+              </label>
+              <select
+                aria-label="Select Size"
+                value={variant.size || variantOptions.sizes[0]}
+                onChange={(e) => setVariant((v) => ({ ...(v || {}), size: e.target.value }))}
+                className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+              >
+                {variantOptions.sizes.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-        <div>
-          <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-            Style / Type
-          </label>
-          <select
-            aria-label="Select Style"
-            value={variant.style}
-            onChange={(e) => setVariant((v) => ({ ...v, style: e.target.value }))}
-            className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
-          >
-            {variantOptions.styles.map((st) => (
-              <option key={st} value={st}>
-                {st}
-              </option>
-            ))}
-          </select>
+          {variantOptions.styles && variantOptions.styles.length > 0 && (
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                Style / Type
+              </label>
+              <select
+                aria-label="Select Style"
+                value={variant.style || variantOptions.styles[0]}
+                onChange={(e) => setVariant((v) => ({ ...(v || {}), style: e.target.value }))}
+                className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+              >
+                {variantOptions.styles.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       <div className="flex items-center gap-4">
         <label className="text-sm font-medium">Quantity:</label>

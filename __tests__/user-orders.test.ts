@@ -51,6 +51,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 }));
 
 import { createOrder, getOrderById, cancelOrder, markOrderPaid } from '@/lib/actions/orders';
+import { calculateShippingCost, STANDARD_SHIPPING_FEE } from '@/lib/utils/shipping';
 
 describe('User Side — Orders, Razorpay Verification & Cancellation', () => {
   beforeEach(() => {
@@ -370,5 +371,98 @@ describe('User Side — Orders, Razorpay Verification & Cancellation', () => {
     });
     expect(goodPay).toEqual({ success: true });
     expect(paymentUpdates[0]).toEqual({ payment_status: 'paid' });
+  });
+
+  it('gives free shipping only on the user first non-cancelled order and charges shipping afterward', async () => {
+    expect(calculateShippingCost(0)).toEqual({
+      priorOrderCount: 0,
+      isFirstOrderFree: true,
+      shippingFee: 0,
+    });
+    expect(calculateShippingCost(1)).toEqual({
+      priorOrderCount: 1,
+      isFirstOrderFree: false,
+      shippingFee: STANDARD_SHIPPING_FEE,
+    });
+
+    mockServerGetUser.mockResolvedValue({
+      data: { user: { id: 'repeat-user', email: 'repeat@example.com' } },
+    });
+
+    const insertedOrders: Array<{ total_amount: number }> = [];
+    let priorCount = 0;
+
+    mockAdminFrom.mockImplementation((table: string) => {
+      if (table === 'products') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [{ id: 'p1', title: 'Notebook', price: 200, stock: 10 }],
+              error: null,
+            }),
+          }),
+        };
+      }
+      if (table === 'addresses') {
+        return {
+          insert: () => ({
+            select: () => ({
+              single: async () => ({ data: { id: 'addr-1' }, error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === 'orders') {
+        return {
+          select: () => ({
+            eq: () => ({
+              neq: async () => ({ count: priorCount, error: null }),
+            }),
+          }),
+          insert: (payload: { total_amount: number }) => {
+            insertedOrders.push(payload);
+            return {
+              select: () => ({
+                single: async () => ({
+                  data: { id: `order-${insertedOrders.length}` },
+                  error: null,
+                }),
+              }),
+            };
+          },
+        };
+      }
+      if (table === 'order_items') {
+        return { insert: async () => ({ error: null }) };
+      }
+      return {};
+    });
+
+    mockAdminRpc.mockResolvedValue({ error: null });
+
+    const basePayload = {
+      items: [{ productId: 'p1', quantity: 1, price: 200 }],
+      address: {
+        full_name: 'Repeat Buyer',
+        phone: '9922914315',
+        address_line: 'Shop 1',
+        city: 'Pune',
+        state: 'MH',
+        pincode: '411041',
+      },
+      paymentMethod: 'cod' as const,
+    };
+
+    // 1st order: free shipping -> 200
+    priorCount = 0;
+    const firstOrder = await createOrder(basePayload);
+    expect(firstOrder.error).toBeUndefined();
+    expect(insertedOrders[0].total_amount).toBe(200);
+
+    // 2nd order: paid shipping -> 200 + STANDARD_SHIPPING_FEE
+    priorCount = 1;
+    const secondOrder = await createOrder(basePayload);
+    expect(secondOrder.error).toBeUndefined();
+    expect(insertedOrders[1].total_amount).toBe(200 + STANDARD_SHIPPING_FEE);
   });
 });

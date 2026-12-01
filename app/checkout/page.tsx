@@ -43,6 +43,10 @@ export default function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
   const [loading, setLoading] = useState(false);
   const [razorpayEnabled, setRazorpayEnabled] = useState(true);
+  const [shippingInfo, setShippingInfo] = useState<{
+    isFirstOrderFree: boolean;
+    shippingFee: number;
+  }>({ isFirstOrderFree: true, shippingFee: 0 });
   const [processingPopup, setProcessingPopup] = useState<{
     open: boolean;
     title: string;
@@ -79,6 +83,24 @@ export default function CheckoutPage() {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!mounted || !user) return;
+    let active = true;
+    fetch('/api/orders/shipping-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setShippingInfo({
+          isFirstOrderFree: Boolean(data.isFirstOrderFree),
+          shippingFee: Number(data.shippingFee ?? 49),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mounted, user]);
 
   useEffect(() => {
     try {
@@ -130,8 +152,9 @@ export default function CheckoutPage() {
       let razorpaySignature: string | undefined;
 
       if (paymentMethod === 'razorpay') {
+        const payableTotal = Math.round((getFinalTotal() + shippingInfo.shippingFee) * 100) / 100;
         const paymentResult = await runRazorpayCheckoutFlow({
-          amount: getFinalTotal(),
+          amount: payableTotal,
           customerName: data.full_name,
           customerEmail: user?.email || '',
           customerPhone: data.phone,
@@ -241,7 +264,9 @@ export default function CheckoutPage() {
 
   const subtotal = getTotal();
   const promoDiscount = getDiscountAmount();
-  const total = getFinalTotal();
+  const discountedSubtotal = getFinalTotal();
+  const shippingFee = shippingInfo.shippingFee;
+  const total = Math.round((discountedSubtotal + shippingFee) * 100) / 100;
   const mrpTotal = getMrpTotal();
   const savings = Math.max(0, mrpTotal - subtotal);
 
@@ -380,7 +405,7 @@ export default function CheckoutPage() {
                       <p>
                         {item.title} × {item.quantity}
                       </p>
-                      {item.variant && (
+                      {item.variant && formatVariantLabel(item.variant) && (
                         <p className="text-xs text-gray-500">
                           {formatVariantLabel(item.variant)}
                         </p>
@@ -404,6 +429,16 @@ export default function CheckoutPage() {
                   <span>- ₹{promoDiscount.toFixed(2)}</span>
                 </div>
               )}
+              <div className="border-t pt-3 flex justify-between text-sm text-gray-900">
+                <span>Shipping</span>
+                {shippingFee === 0 ? (
+                  <span className="text-emerald-700 font-medium">
+                    Free (First Order)
+                  </span>
+                ) : (
+                  <span className="font-semibold">₹{shippingFee.toFixed(2)}</span>
+                )}
+              </div>
               <div className="border-t pt-4 flex justify-between font-bold text-lg text-gray-900">
                 <span>Total</span>
                 <span className="text-indigo-900">₹{total.toFixed(2)}</span>

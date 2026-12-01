@@ -169,6 +169,14 @@ export default function SecurityPage() {
               customer support.
             </p>
           </div>
+          <div className="md:col-span-2 bg-gray-50 rounded-xl p-4 border border-gray-100">
+            <p className="font-semibold text-gray-900 mb-1">Audit Logging &amp; 365-Day Retention</p>
+            <p>
+              Security events, payment verification records, and administrative changes are
+              logged with automatic sensitive-field redaction and retained for 365 days in line
+              with SOC 2 monitoring and audit trail standards.
+            </p>
+          </div>
         </div>
       </section>
 

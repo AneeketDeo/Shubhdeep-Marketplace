@@ -71,8 +71,9 @@ Last audited: 2026-12-01
 ## Operational & Payment Go-Live Status
 
 - [x] **Security Headers & `security.txt`**: Active & verified (`24/24` checks passed, including `/billing` `307`, `/admin/logs` `307`, and `/api/admin/products/voice-extract` & `/api/admin/logs` `401` protection).
-- [x] **Automated Unit, Integration & Security Suite**: `49/49` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
-- [x] **Application & DB Observability Logs**: Structured JSON logging (`lib/utils/logger.ts`) with automatic secret redaction, DB persistence (`application_logs` table + fallback rolling buffer), and Admin viewer at `/admin/logs`.
+- [x] **Automated Unit, Integration & Security Suite**: `53/53` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [x] **SOC 2 365-Day Audit & Log Retention Policy**: Enforced `SOC2_LOG_RETENTION_DAYS >= 365` with automatic secret redaction, `retain_until` tracking in `application_logs`, tamper-resistant pruning (only logs > 365 days can be pruned), and Admin Audit Viewer (`/admin/logs`).
+- [x] **First-Order Free Shipping & Conditional Cart Variants**: Server-authoritative first-order free shipping (`₹0` on 1st non-cancelled order per user, `₹49` standard shipping from 2nd order via `/api/orders/shipping-status` + `createOrder`), and variants shown only for products with applicable options (e.g., color choices for Handmade Paper).
 - [ ] **Admin Voice AI Keys (`GROQ_API_KEY` / `GEMINI_API_KEY`)**: Configured placeholders in `.env` and `.env.example` for the Admin Add Product Voice Assistant (`/admin/products/new`); paste your real Groq or Gemini key into `.env` (and Vercel Environment Variables).
 - [ ] **Razorpay Live Mode**: **In Test Mode (Live Website Under Review)** (Test Mode checkout & signature verification `success@razorpay` / `4111 1111 1111 1111` active while Razorpay reviews the submitted live site link; switch to `rzp_live_...` keys & redeploy once approved).
 - [ ] **Supabase Migration (`supabase/migration.sql`)**: Ensure executed once in Supabase SQL Editor (`orders_status_check`, `products.mrp`, `settings`, `pg_trgm`, `contact_messages`, `billing_profiles`).

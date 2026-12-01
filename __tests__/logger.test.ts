@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
+  SOC2_LOG_RETENTION_DAYS,
+  computeRetainUntilIso,
   createRequestId,
+  isLogExpiredForRetention,
   logAppEvent,
   redactSensitiveData,
 } from '@/lib/utils/logger';
@@ -56,5 +59,20 @@ describe('Observability: Structured Application & DB Logging', () => {
     expect(entry.message).not.toContain('gsk_secretvalue123456');
     expect(entry.metadata.apiKey).toBe('[REDACTED]');
     expect(entry.metadata.providerUsed).toBe('groq');
+    expect(entry.retain_until).toBeTruthy();
+  });
+
+  it('enforces SOC 2 minimum 365-day log retention window', () => {
+    expect(SOC2_LOG_RETENTION_DAYS).toBeGreaterThanOrEqual(365);
+
+    const now = new Date('2026-12-02T00:00:00.000Z');
+    const retainUntil = new Date(computeRetainUntilIso(now));
+    const diffDays = Math.round((retainUntil.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
+    expect(diffDays).toBeGreaterThanOrEqual(365);
+
+    const withinWindow = '2026-06-01T00:00:00.000Z';
+    const olderThanYear = '2025-11-01T00:00:00.000Z';
+    expect(isLogExpiredForRetention(withinWindow, now)).toBe(false);
+    expect(isLogExpiredForRetention(olderThanYear, now)).toBe(true);
   });
 });

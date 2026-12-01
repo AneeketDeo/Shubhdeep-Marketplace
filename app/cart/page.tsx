@@ -25,10 +25,12 @@ import {
 } from 'lucide-react';
 import {
   ProductVariantSelection,
+  formatVariantLabel,
   getDefaultVariantSelection,
   getProductVariantOptions,
   normalizeVariantSelection,
 } from '@/lib/utils/variants';
+import { STANDARD_SHIPPING_FEE } from '@/lib/utils/shipping';
 
 export default function CartPage() {
   const router = useRouter();
@@ -56,10 +58,32 @@ export default function CartPage() {
   const [editingVariantKey, setEditingVariantKey] = useState<string | null>(null);
   const [addons, setAddons] = useState<Product[]>([]);
   const [loadingAddons, setLoadingAddons] = useState(false);
+  const [shippingInfo, setShippingInfo] = useState<{
+    isFirstOrderFree: boolean;
+    shippingFee: number;
+  }>({ isFirstOrderFree: true, shippingFee: 0 });
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!mounted || !user) return;
+    let active = true;
+    fetch('/api/orders/shipping-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setShippingInfo({
+          isFirstOrderFree: Boolean(data.isFirstOrderFree),
+          shippingFee: Number(data.shippingFee ?? STANDARD_SHIPPING_FEE),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mounted, user]);
 
   const cartIdsKey = useMemo(
     () => Array.from(new Set(items.map((i) => i.id))).join(','),
@@ -167,7 +191,9 @@ export default function CartPage() {
   const mrpTotal = getMrpTotal();
   const mrpSavings = Math.max(0, mrpTotal - subtotal);
   const promoDiscount = getDiscountAmount();
-  const finalTotal = getFinalTotal();
+  const discountedSubtotal = getFinalTotal();
+  const shippingFee = shippingInfo.shippingFee;
+  const finalTotal = Math.round((discountedSubtotal + shippingFee) * 100) / 100;
 
   const handlePromoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -271,31 +297,39 @@ export default function CartPage() {
                       {item.title}
                     </Link>
 
-                    {/* Clearly visible selected item variations */}
-                    <div
-                      className="flex flex-wrap items-center gap-1.5 text-xs"
-                      aria-label="Selected item variations"
-                    >
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
-                        Color: <strong>{resolvedVariant.color}</strong>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
-                        Size: <strong>{resolvedVariant.size}</strong>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
-                        Style: <strong>{resolvedVariant.style}</strong>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingVariantKey(isEditingVariant ? null : rowKey)
-                        }
-                        className="inline-flex items-center gap-1 text-indigo-700 hover:underline font-semibold ml-1"
+                    {/* Show item variations ONLY when applicable to this product */}
+                    {variantOptions && resolvedVariant && (
+                      <div
+                        className="flex flex-wrap items-center gap-1.5 text-xs"
+                        aria-label="Selected item variations"
                       >
-                        <Edit3 className="h-3 w-3" />
-                        {isEditingVariant ? 'Done' : 'Change Variant'}
-                      </button>
-                    </div>
+                        {variantOptions.colors && resolvedVariant.color && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
+                            Color: <strong>{resolvedVariant.color}</strong>
+                          </span>
+                        )}
+                        {variantOptions.sizes && resolvedVariant.size && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
+                            Size: <strong>{resolvedVariant.size}</strong>
+                          </span>
+                        )}
+                        {variantOptions.styles && resolvedVariant.style && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
+                            Style: <strong>{resolvedVariant.style}</strong>
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingVariantKey(isEditingVariant ? null : rowKey)
+                          }
+                          className="inline-flex items-center gap-1 text-indigo-700 hover:underline font-semibold ml-1"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                          {isEditingVariant ? 'Done' : 'Change Variant'}
+                        </button>
+                      </div>
+                    )}
 
                     <div className="flex items-baseline gap-2">
                       <p className="text-indigo-900 font-bold">₹{item.price.toFixed(2)}</p>
@@ -363,57 +397,63 @@ export default function CartPage() {
                   </div>
                 </div>
 
-                {/* Inline Variant Selector directly inside cart */}
-                {isEditingVariant && (
+                {/* Inline Variant Selector directly inside cart (only applicable dimensions) */}
+                {isEditingVariant && variantOptions && resolvedVariant && (
                   <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 rounded-xl p-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                        Color
-                      </label>
-                      <select
-                        value={resolvedVariant.color}
-                        onChange={(e) => handleVariantChange('color', e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
-                      >
-                        {variantOptions.colors.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                        Size / Pack
-                      </label>
-                      <select
-                        value={resolvedVariant.size}
-                        onChange={(e) => handleVariantChange('size', e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
-                      >
-                        {variantOptions.sizes.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                        Style / Type
-                      </label>
-                      <select
-                        value={resolvedVariant.style}
-                        onChange={(e) => handleVariantChange('style', e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
-                      >
-                        {variantOptions.styles.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    {variantOptions.colors && variantOptions.colors.length > 0 && (
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                          Color
+                        </label>
+                        <select
+                          value={resolvedVariant.color || variantOptions.colors[0]}
+                          onChange={(e) => handleVariantChange('color', e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+                        >
+                          {variantOptions.colors.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    {variantOptions.sizes && variantOptions.sizes.length > 0 && (
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                          Size / Pack
+                        </label>
+                        <select
+                          value={resolvedVariant.size || variantOptions.sizes[0]}
+                          onChange={(e) => handleVariantChange('size', e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+                        >
+                          {variantOptions.sizes.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    {variantOptions.styles && variantOptions.styles.length > 0 && (
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                          Style / Type
+                        </label>
+                        <select
+                          value={resolvedVariant.style || variantOptions.styles[0]}
+                          onChange={(e) => handleVariantChange('style', e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+                        >
+                          {variantOptions.styles.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -545,7 +585,15 @@ export default function CartPage() {
               )}
               <div className="flex justify-between text-gray-900">
                 <span>Shipping</span>
-                <span className="text-emerald-700 font-medium">Free</span>
+                {shippingFee === 0 ? (
+                  <span className="text-emerald-700 font-medium">
+                    Free (First Order)
+                  </span>
+                ) : (
+                  <span className="font-semibold text-gray-900">
+                    ₹{shippingFee.toFixed(2)}
+                  </span>
+                )}
               </div>
               <div className="border-t pt-3 flex justify-between font-bold text-lg text-gray-900">
                 <span>Total</span>
@@ -617,9 +665,11 @@ export default function CartPage() {
                         <p className="font-semibold text-sm text-gray-900 line-clamp-2 hover:text-indigo-800">
                           {addon.title}
                         </p>
-                        <p className="text-[11px] text-gray-500 mt-0.5">
-                          {defaultVar.color} / {defaultVar.size}
-                        </p>
+                        {defaultVar && (
+                          <p className="text-[11px] text-gray-500 mt-0.5">
+                            {formatVariantLabel(defaultVar)}
+                          </p>
+                        )}
                       </div>
                     </Link>
 

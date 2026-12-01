@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
 import {
-  clearApplicationLogs,
   createRequestId,
   logAppEvent,
+  pruneExpiredApplicationLogs,
   readApplicationLogs,
 } from '@/lib/utils/logger';
 
@@ -34,16 +34,17 @@ export async function DELETE() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  await clearApplicationLogs();
+  const pruneResult = await pruneExpiredApplicationLogs();
   await logAppEvent({
     level: 'info',
     category: 'admin',
-    event: 'admin.logs.cleared',
-    message: 'Admin cleared stored application logs',
+    event: 'admin.logs.retention_pruned',
+    message: `Pruned ${pruneResult.prunedCount} expired log(s) older than ${pruneResult.retentionDays} days`,
     requestId: createRequestId(),
     userId: user.id,
     actorEmail: user.email,
+    metadata: pruneResult,
   });
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, ...pruneResult });
 }
