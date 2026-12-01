@@ -6,6 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { assertAdmin, getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
 import { Order, OrderStatus, Address } from '@/lib/types/database';
 import { verifyRazorpaySignature } from '@/lib/utils/razorpay';
+import { calculatePlanBillingTotal } from '@/lib/utils/billing';
 
 async function restoreOrderStock(
   adminSupabase: ReturnType<typeof createAdminClient>,
@@ -39,6 +40,7 @@ export async function createOrder(data: {
   items: Array<{ productId: string; quantity: number; price?: number }>;
   address: Omit<Address, 'id' | 'user_id'>;
   paymentMethod: 'razorpay' | 'cod';
+  promoCode?: string | null;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   razorpaySignature?: string;
@@ -167,10 +169,13 @@ export async function createOrder(data: {
       return { orderId: '', error: addressError.message };
     }
 
-    const totalAmount = verifiedItems.reduce(
+    const rawSubtotal = verifiedItems.reduce(
       (sum, item) => sum + item.price * item.quantity,
       0
     );
+    const promoSummary = calculatePlanBillingTotal(rawSubtotal, data.promoCode);
+    const safeDiscount = Math.min(Math.max(0, rawSubtotal - 1), promoSummary.discountAmount);
+    const totalAmount = Math.max(1, Math.round((rawSubtotal - safeDiscount) * 100) / 100);
 
     const { data: orderData, error: orderError } = await adminSupabase
       .from('orders')

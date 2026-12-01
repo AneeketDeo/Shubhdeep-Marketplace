@@ -37,10 +37,23 @@ Last audited: 2026-12-01
 | **Next payment** | Done | Dedicated Next Payment card showing scheduled upcoming amount (with promo discount), billing date, and default payment method, or paused/pay-as-you-go status when inactive. |
 | **Cancel subscription** | Done | Clear Cancel Subscription section on `/billing` with confirmation prompt that immediately stops future recurring subscription renewals. |
 
+## Cart Checklist Status
+
+| Item | Status | Implemented in Website / Repo |
+| --- | --- | --- |
+| **Item name and image** | Done | `/cart` displays every product's thumbnail image and clickable title matching `/product/[id]`. |
+| **Update or remove item** | Done | Quantity adjusters (`-` / `+` capped cleanly to available stock), inline **Change Variant** selector, and **Remove** / **Clear Cart** actions directly on `/cart`. |
+| **Item variations** | Done | Color, Size / Pack, and Style / Type variations selectable on `/product/[id]`, clearly badged in `/cart` and `/checkout`, and editable directly inside the cart. |
+| **Promo or discount code** | Done | Interactive promo input on `/cart` showing immediate accepted/rejected feedback, updating checkout & server-side `createOrder` totals automatically without exposing sample codes. |
+| **Accepted payment methods** | Done | Dedicated **Accepted Payment Methods** trust badges (`UPI`, `VISA`, `Mastercard`, `RuPay`, `Razorpay`, `Cash on Delivery`) rendered via `PaymentBadges` in `/cart` and `/checkout`. |
+| **Link to support** | Done | Clear support strip on `/cart` (both empty and active cart views) linking to `/contact`, WhatsApp (`9822438092`), and phone support (`9922914315 / 9822438092`). |
+| **Checkout button** | Done | Prominent **Proceed to Checkout** button with live post-discount total linking straight into `/checkout`. |
+| **Suggested add-ons** | Done | Live complementary stationery suggestions served via `GET /api/products/addons` (`getSuggestedAddOns`) with one-click Add-to-Cart cards. |
+
 ## Operational & Payment Go-Live Status
 
 - [x] **Security Headers & `security.txt`**: Active & verified (`21/21` checks passed, including `/billing` `307` unauthenticated protection).
-- [x] **Automated Unit, Integration & Security Suite**: `39/39` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [x] **Automated Unit, Integration & Security Suite**: `41/41` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
 - [ ] **Razorpay Live Mode**: **In Test Mode (Live Website Under Review)** (Test Mode checkout & signature verification `success@razorpay` / `4111 1111 1111 1111` active while Razorpay reviews the submitted live site link; switch to `rzp_live_...` keys & redeploy once approved).
 - [ ] **Supabase Migration (`supabase/migration.sql`)**: Ensure executed once in Supabase SQL Editor (`orders_status_check`, `products.mrp`, `settings`, `pg_trgm`, `contact_messages`, `billing_profiles`).
 - [ ] **Contact Email Transport (`RESEND_API_KEY`)**: Optional, currently using strict validation + `mailto:` & WhatsApp fallback until `RESEND_API_KEY` is set.

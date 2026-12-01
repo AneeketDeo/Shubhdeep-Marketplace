@@ -4,8 +4,14 @@ import { Product } from '@/lib/types/database';
 import { useCartStore } from '@/lib/store/cart';
 import { useAppAuth } from '@/components/Providers';
 import { ShoppingCart, Check } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import {
+  ProductVariantSelection,
+  formatVariantLabel,
+  getDefaultVariantSelection,
+  getProductVariantOptions,
+} from '@/lib/utils/variants';
 
 type AddToCartButtonProps = {
   product: Product;
@@ -16,8 +22,19 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
   const pathname = usePathname();
   const { user, showToast } = useAppAuth();
   const addItem = useCartStore((state) => state.addItem);
-  const inCartQty = useCartStore(
-    (state) => state.items.find((i) => i.id === product.id)?.quantity || 0
+  const inCartQty = useCartStore((state) =>
+    state.items
+      .filter((i) => i.id === product.id)
+      .reduce((sum, i) => sum + i.quantity, 0)
+  );
+
+  const variantOptions = useMemo(
+    () => getProductVariantOptions(product.title, product.category?.name),
+    [product.title, product.category?.name]
+  );
+
+  const [variant, setVariant] = useState<ProductVariantSelection>(() =>
+    getDefaultVariantSelection(product.title, product.category?.name)
   );
 
   const remainingStock = Math.max(0, product.stock - inCartQty);
@@ -46,6 +63,8 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
         mrp: product.mrp,
         image: product.images?.[0] || '/placeholder-product.svg',
         stock: product.stock,
+        categoryName: product.category?.name,
+        variant,
       },
       quantity
     );
@@ -57,17 +76,77 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
 
     setAdded(true);
     setQuantity(1);
-    showToast(`Added ${res.addedQuantity} × "${product.title}" to cart`, {
-      type: 'success',
-      actionHref: '/cart',
-      actionLabel: 'View Cart',
-    });
+    showToast(
+      `Added ${res.addedQuantity} × "${product.title}" (${formatVariantLabel(variant)}) to cart`,
+      {
+        type: 'success',
+        actionHref: '/cart',
+        actionLabel: 'View Cart',
+      }
+    );
     router.refresh();
     setTimeout(() => setAdded(false), 1800);
   };
 
   return (
     <div className="space-y-4">
+      {/* Variant Selectors */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-gray-200 rounded-xl p-3">
+        <div>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+            Color
+          </label>
+          <select
+            aria-label="Select Color"
+            value={variant.color}
+            onChange={(e) => setVariant((v) => ({ ...v, color: e.target.value }))}
+            className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+          >
+            {variantOptions.colors.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+            Size / Pack
+          </label>
+          <select
+            aria-label="Select Size"
+            value={variant.size}
+            onChange={(e) => setVariant((v) => ({ ...v, size: e.target.value }))}
+            className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+          >
+            {variantOptions.sizes.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+            Style / Type
+          </label>
+          <select
+            aria-label="Select Style"
+            value={variant.style}
+            onChange={(e) => setVariant((v) => ({ ...v, style: e.target.value }))}
+            className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+          >
+            {variantOptions.styles.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
       <div className="flex items-center gap-4">
         <label className="text-sm font-medium">Quantity:</label>
         <input
@@ -118,8 +197,6 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
                 ? 'Out of Stock'
                 : remainingStock === 0
                 ? 'Max Stock Already in Cart'
-                : !user
-                ? 'Sign In to Add to Cart'
                 : 'Add to Cart'}
             </span>
           </>

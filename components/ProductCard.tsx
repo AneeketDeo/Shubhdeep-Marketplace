@@ -8,6 +8,7 @@ import { Product } from '@/lib/types/database';
 import { useCartStore } from '@/lib/store/cart';
 import { useAppAuth } from '@/components/Providers';
 import { ShoppingCart, Check } from 'lucide-react';
+import { getDefaultVariantSelection } from '@/lib/utils/variants';
 
 type ProductCardProps = {
   product: Product;
@@ -18,8 +19,10 @@ export function ProductCard({ product }: ProductCardProps) {
   const pathname = usePathname();
   const { user, showToast } = useAppAuth();
   const addItem = useCartStore((state) => state.addItem);
-  const inCartQty = useCartStore(
-    (state) => state.items.find((i) => i.id === product.id)?.quantity || 0
+  const inCartQty = useCartStore((state) =>
+    state.items
+      .filter((i) => i.id === product.id)
+      .reduce((sum, i) => sum + i.quantity, 0)
   );
   const [added, setAdded] = useState(false);
 
@@ -47,6 +50,8 @@ export function ProductCard({ product }: ProductCardProps) {
       mrp: product.mrp,
       image: imageUrl,
       stock: product.stock,
+      categoryName: product.category?.name,
+      variant: getDefaultVariantSelection(product.title, product.category?.name),
     });
 
     if (!res.ok) {

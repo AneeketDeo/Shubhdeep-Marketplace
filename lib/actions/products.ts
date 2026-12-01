@@ -191,3 +191,40 @@ export async function getRelatedProducts(
 
   return data || [];
 }
+
+export async function getSuggestedAddOns(
+  excludeIds: string[],
+  cartTitles: string[] = [],
+  limit = 4
+): Promise<Product[]> {
+  if (!hasPublicSupabaseEnv()) return [];
+  const catalog = await getCachedSearchCatalog();
+  const excluded = new Set(excludeIds);
+  const candidates = catalog.filter((p) => !excluded.has(p.id) && p.stock > 0);
+  if (candidates.length === 0) return [];
+
+  const combinedTitles = cartTitles.join(' ').toLowerCase();
+  const wantsWriting = /notebook|diary|register|book|pad|sketch/i.test(combinedTitles);
+  const wantsPaper = /pen|marker|pencil|highlighter|crayon|paint/i.test(combinedTitles);
+
+  const scored = candidates.map((product) => {
+    let score = 0;
+    const text = `${product.title} ${product.category?.name || ''}`.toLowerCase();
+    if (wantsWriting && /pen|pencil|marker|highlighter|eraser|sharpener|ruler/i.test(text)) {
+      score += 3;
+    }
+    if (wantsPaper && /notebook|diary|pad|book|folder|file/i.test(text)) {
+      score += 3;
+    }
+    if (Number(product.price) <= 250) {
+      score += 1;
+    }
+    if (product.mrp && product.mrp > product.price) {
+      score += 1;
+    }
+    return { product, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score || Number(a.product.price) - Number(b.product.price));
+  return scored.slice(0, limit).map((s) => s.product);
+}

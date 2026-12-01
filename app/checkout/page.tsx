@@ -11,6 +11,8 @@ import { createOrder } from '@/lib/actions/orders';
 import { runRazorpayCheckoutFlow } from '@/lib/utils/razorpayClient';
 import { useAppAuth } from '@/components/Providers';
 import { ProcessingModal } from '@/components/ProcessingModal';
+import { PaymentBadges } from '@/components/PaymentBadges';
+import { formatVariantLabel } from '@/lib/utils/variants';
 import Script from 'next/script';
 import { Lock } from 'lucide-react';
 
@@ -26,7 +28,15 @@ const addressSchema = z.object({
 type AddressFormData = z.infer<typeof addressSchema>;
 
 export default function CheckoutPage() {
-  const { items, getTotal, getMrpTotal, clearCart } = useCartStore();
+  const {
+    items,
+    promoCode,
+    getTotal,
+    getDiscountAmount,
+    getFinalTotal,
+    getMrpTotal,
+    clearCart,
+  } = useCartStore();
   const { user, authLoading, showToast } = useAppAuth();
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
@@ -121,7 +131,7 @@ export default function CheckoutPage() {
 
       if (paymentMethod === 'razorpay') {
         const paymentResult = await runRazorpayCheckoutFlow({
-          amount: getTotal(),
+          amount: getFinalTotal(),
           customerName: data.full_name,
           customerEmail: user?.email || '',
           customerPhone: data.phone,
@@ -166,6 +176,7 @@ export default function CheckoutPage() {
         items: orderItems,
         address: data,
         paymentMethod,
+        promoCode,
         razorpayOrderId,
         razorpayPaymentId,
         razorpaySignature,
@@ -228,9 +239,11 @@ export default function CheckoutPage() {
     );
   }
 
-  const total = getTotal();
+  const subtotal = getTotal();
+  const promoDiscount = getDiscountAmount();
+  const total = getFinalTotal();
   const mrpTotal = getMrpTotal();
-  const savings = Math.max(0, mrpTotal - total);
+  const savings = Math.max(0, mrpTotal - subtotal);
 
   return (
     <>
@@ -359,14 +372,21 @@ export default function CheckoutPage() {
 
           <div>
             <h2 className="text-2xl font-semibold mb-4">Order Summary</h2>
-            <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm">
-              <div className="space-y-3 mb-4">
+            <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm space-y-4">
+              <div className="space-y-3">
                 {items.map((item) => (
-                  <div key={item.id} className="flex justify-between text-sm text-gray-900">
-                    <span>
-                      {item.title} × {item.quantity}
-                    </span>
-                    <span className="font-medium">
+                  <div key={item.cartKey || item.id} className="flex justify-between text-sm text-gray-900 gap-2">
+                    <div>
+                      <p>
+                        {item.title} × {item.quantity}
+                      </p>
+                      {item.variant && (
+                        <p className="text-xs text-gray-500">
+                          {formatVariantLabel(item.variant)}
+                        </p>
+                      )}
+                    </div>
+                    <span className="font-medium whitespace-nowrap">
                       ₹{(item.price * item.quantity).toFixed(2)}
                     </span>
                   </div>
@@ -378,10 +398,17 @@ export default function CheckoutPage() {
                   <span>- ₹{savings.toFixed(2)}</span>
                 </div>
               )}
-              <div className="border-t mt-3 pt-4 flex justify-between font-bold text-lg text-gray-900">
+              {promoDiscount > 0 && promoCode && (
+                <div className="border-t pt-3 flex justify-between text-sm text-emerald-700 font-semibold">
+                  <span>Promo ({promoCode})</span>
+                  <span>- ₹{promoDiscount.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="border-t pt-4 flex justify-between font-bold text-lg text-gray-900">
                 <span>Total</span>
                 <span className="text-indigo-900">₹{total.toFixed(2)}</span>
               </div>
+              <PaymentBadges />
             </div>
           </div>
         </div>
