@@ -3,7 +3,16 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCartStore } from '@/lib/store/cart';
-import { ShoppingCart, Package, Search, LogOut, ShieldCheck, Phone, Loader2 } from 'lucide-react';
+import {
+  ShoppingCart,
+  Package,
+  Search,
+  LogOut,
+  ShieldCheck,
+  Phone,
+  Loader2,
+  CreditCard,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -233,6 +242,13 @@ export function Navbar() {
                 >
                   <Package className="h-4 w-4" />
                   <span>Orders</span>
+                </Link>
+                <Link
+                  href="/billing"
+                  className="inline-flex items-center gap-1.5 text-gray-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-amber-300 transition"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  <span className="hidden md:inline">Billing</span>
                 </Link>
                 {isAdmin && (
                   <Link

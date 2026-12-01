@@ -27,7 +27,15 @@ export default async function OrdersPage() {
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-4xl">
-      <h1 className="text-3xl font-bold mb-8">My Orders</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+        <h1 className="text-3xl font-bold">My Orders</h1>
+        <Link
+          href="/billing"
+          className="px-4 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-900 text-sm font-semibold hover:bg-indigo-100 transition"
+        >
+          Billing &amp; Subscriptions &rarr;
+        </Link>
+      </div>
 
       {orders.length === 0 ? (
         <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl text-center py-12 px-4">

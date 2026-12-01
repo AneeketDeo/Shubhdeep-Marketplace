@@ -1,4 +1,5 @@
 import { Order } from '@/lib/types/database';
+import type { BillingEvent } from '@/lib/utils/billing';
 
 export const STORE_INVOICE_INFO = {
   name: 'Shubhdeep Enterprises',
@@ -83,8 +84,7 @@ export function buildInvoiceData(order: Order): InvoiceData {
   };
 }
 
-export async function downloadOrderInvoicePdf(order: Order): Promise<InvoiceData> {
-  const invoice = buildInvoiceData(order);
+async function renderAndSaveInvoicePdf(invoice: InvoiceData): Promise<InvoiceData> {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
 
@@ -131,17 +131,17 @@ export async function downloadOrderInvoicePdf(order: Order): Promise<InvoiceData
   // Order Metadata & Bill To side-by-side
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('Bill To / Ship To:', margin, y);
-  doc.text('Order Details:', pageWidth / 2 + 10, y);
+  doc.text('Bill To / Customer:', margin, y);
+  doc.text('Billing Details:', pageWidth / 2 + 10, y);
 
   y += 18;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
   doc.text(invoice.customer.name, margin, y);
-  doc.text(`Order ID: ${invoice.orderId.slice(0, 18)}`, pageWidth / 2 + 10, y);
+  doc.text(`Ref ID: ${invoice.orderId.slice(0, 18)}`, pageWidth / 2 + 10, y);
 
   y += 15;
-  doc.text(`Phone: ${invoice.customer.phone}`, margin, y);
+  doc.text(`Phone / Contact: ${invoice.customer.phone}`, margin, y);
   doc.text(`Date: ${invoice.orderDate}`, pageWidth / 2 + 10, y);
 
   y += 15;
@@ -178,7 +178,7 @@ export async function downloadOrderInvoicePdf(order: Order): Promise<InvoiceData
   doc.setFont('helvetica', 'normal');
 
   if (invoice.items.length === 0) {
-    doc.text('Order items unavailable', colX.item, y);
+    doc.text('Line items unavailable', colX.item, y);
     y += 20;
   } else {
     for (const item of invoice.items) {
@@ -213,7 +213,7 @@ export async function downloadOrderInvoicePdf(order: Order): Promise<InvoiceData
   });
 
   y += 16;
-  doc.text('Shipping:', summaryLeft, y);
+  doc.text('Shipping / Discount:', summaryLeft, y);
   doc.text(invoice.shippingLabel, pageWidth - margin - 4, y, { align: 'right' });
 
   y += 18;
@@ -239,4 +239,52 @@ export async function downloadOrderInvoicePdf(order: Order): Promise<InvoiceData
 
   doc.save(invoice.fileName);
   return invoice;
+}
+
+export async function downloadOrderInvoicePdf(order: Order): Promise<InvoiceData> {
+  const invoice = buildInvoiceData(order);
+  return renderAndSaveInvoicePdf(invoice);
+}
+
+export async function downloadBillingEventInvoicePdf(
+  event: BillingEvent,
+  customerEmail: string
+): Promise<InvoiceData> {
+  const shortId = event.id.replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase() || 'SUB';
+  const gross = Number(event.amount || 0) + Number(event.discountAmount || 0);
+
+  const invoice: InvoiceData = {
+    invoiceNumber: `INV-SUB-${shortId}`,
+    orderId: event.id,
+    orderDate: new Date(event.createdAt).toLocaleDateString('en-IN', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    }),
+    status: event.status.toUpperCase(),
+    paymentLabel: event.methodLabel || 'Online / Razorpay',
+    customer: {
+      name: customerEmail || 'Customer',
+      phone: customerEmail || 'Account Holder',
+      address: 'Digital Plan / Subscription Billing — Shubhdeep Marketplace',
+    },
+    items: [
+      {
+        index: 1,
+        title: event.title,
+        quantity: 1,
+        unitPrice: gross,
+        lineTotal: gross,
+      },
+    ],
+    subtotal: gross,
+    shippingLabel:
+      event.discountAmount > 0
+        ? `- Rs. ${event.discountAmount.toFixed(2)} (${event.promoCode || 'PROMO'})`
+        : 'Rs. 0.00',
+    totalAmount: Number(event.amount || 0),
+    fileName: `Billing_Invoice_${shortId}.pdf`,
+  };
+
+  return renderAndSaveInvoicePdf(invoice);
 }

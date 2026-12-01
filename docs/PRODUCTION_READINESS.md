@@ -1,6 +1,6 @@
 # Production Readiness Checklist — Shubhdeep Enterprises
 
-Last audited: 2026-11-30
+Last audited: 2026-12-01
 
 ## Security Checklist Status
 
@@ -12,7 +12,7 @@ Last audited: 2026-11-30
 | **Access controls** | Done | Enforced Supabase Auth + RLS, `requireAdmin()` / `assertAdmin()` on `/admin/*`, `/api/admin/*`, and server actions; verified zero server secrets in client bundles and `307`/`401` enforcement via `npm run security:audit`. | Run `supabase/migration.sql` in Supabase SQL Editor if not yet applied. |
 | **Vulnerability disclosure** | Done | Published RFC 9116 `public/.well-known/security.txt` and responsible disclosure policy + email (`shubhdeepenterprise@gmail.com`) on `/security`. | Verified HTTP `200` via `npm run security:audit`. |
 | **Incident history** | Done | Published transparent incident log on `/security` (`No disclosed customer data breaches or security incidents to date`). | Update `/security` if any future incident occurs. |
-| **Penetration testing & audits** | Automated Done / 3rd-Party Optional | Executed `npm run security:audit` (**16/16 checks passed**), `npm run test:report` (**30/30 tests passed**), and `npm audit fix` (patched `axios`, `ws`, `source-map-js`, `picomatch`, `minimatch`, `flatted`, `ajv`, `vitest`). `/security` includes report-request workflow. | Optional: Run free external scans (**Mozilla Observatory**, **SecurityHeaders.com**, **SSL Labs**, **GitHub Dependabot/CodeQL**) on your live URL; 5 remaining prod audit items are `next` (16.0.10 → 16.4.6), `zod` (v3 → v4), and admin-only `xlsx`. |
+| **Penetration testing & audits** | Automated Done / 3rd-Party Optional | Executed `npm run security:audit` (**21/21 checks passed**), `npm run test:report` (**38/38 tests passed**), and `npm audit fix` (patched `axios`, `ws`, `source-map-js`, `picomatch`, `minimatch`, `flatted`, `ajv`, `vitest`). `/security` includes report-request workflow. | Optional: Run free external scans (**Mozilla Observatory**, **SecurityHeaders.com**, **SSL Labs**, **GitHub Dependabot/CodeQL**) on your live URL; 5 remaining prod audit items are `next` (16.0.10 → 16.4.6), `zod` (v3 → v4), and admin-only `xlsx`. |
 
 ## Privacy Checklist Status
 
@@ -25,10 +25,22 @@ Last audited: 2026-11-30
 | **Version history / changelog** | Done | Included plain-English Version History & Changelog section on every legal page via `LegalDocumentLayout`. |
 | **Contact for legal queries** | Done | Dedicated Privacy & Legal Contact block (`shubhdeepenterprise@gmail.com`, `9922914315 / 9822438092`, Dhayari, Pune address) on every legal page, plus Footer & Signup links. |
 
+## Billing Checklist Status
+
+| Item | Status | Implemented in Website / Repo |
+| --- | --- | --- |
+| **Payment method/s used** | Done | `/billing` allows adding, updating, setting default, and removing masked payment methods (UPI ID / Card last-4 & expiry; never stores CVV or full PAN), and enforces blocking removal of the last remaining method while a paid subscription is active. |
+| **History & PDF invoices** | Done | `/billing` lists all past orders and subscription charges with client-side PDF invoice download buttons (`downloadOrderInvoicePdf` & `downloadBillingEventInvoicePdf` via `jsPDF`). |
+| **Plan details & upgrade/change** | Done | Displays active plan (`Standard Pay-As-You-Go`, `Student & Home Plus` ₹199/mo, `School & Office Pro` ₹799/mo), features, pricing, next billing date, and an Upgrade / Change Plan switcher integrated with Razorpay Checkout. |
+| **Promo or discount code** | Done | Interactive promo code validator & saver on `/billing` (`SHUBH10`, `STUDENT50`, `OFFICE15`) with instant price calculation and removal toggle. |
+| **Additional details (seats, roles & metrics)** | Done | Live buyer seat management (`Owner`, `Buyer`, `Viewer` roles within plan limits) plus real-time order metrics (Total Orders, Online vs COD count, Total Spend, PDF Invoices ready). |
+| **Next payment** | Done | Dedicated Next Payment card showing scheduled upcoming amount (with promo discount), billing date, and default payment method—or paused/pay-as-you-go status when inactive. |
+| **Cancel subscription** | Done | Clear Cancel Subscription section on `/billing` with confirmation prompt that immediately stops future recurring subscription renewals. |
+
 ## Operational & Payment Go-Live Status
 
-- [x] **Security Headers & `security.txt`**: Active & verified (`16/16` checks passed).
-- [x] **Automated Unit, Integration & Security Suite**: `30/30` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [x] **Security Headers & `security.txt`**: Active & verified (`21/21` checks passed, including `/billing` `307` unauthenticated protection).
+- [x] **Automated Unit, Integration & Security Suite**: `38/38` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
 - [ ] **Razorpay Live Mode**: **In Test Mode (Live Website Under Review)** — Test Mode checkout & signature verification (`success@razorpay` / `4111 1111 1111 1111`) active while Razorpay reviews the submitted live site link. Switch to `rzp_live_...` keys & redeploy once approved.
-- [ ] **Supabase Migration (`supabase/migration.sql`)**: Ensure executed once in Supabase SQL Editor (`orders_status_check`, `products.mrp`, `settings`, `pg_trgm`, `contact_messages`).
+- [ ] **Supabase Migration (`supabase/migration.sql`)**: Ensure executed once in Supabase SQL Editor (`orders_status_check`, `products.mrp`, `settings`, `pg_trgm`, `contact_messages`, `billing_profiles`).
 - [ ] **Contact Email Transport (`RESEND_API_KEY`)**: Optional — currently using strict validation + `mailto:` & WhatsApp fallback until `RESEND_API_KEY` is set.

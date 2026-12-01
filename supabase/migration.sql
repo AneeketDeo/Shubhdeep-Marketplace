@@ -35,3 +35,29 @@ CREATE TABLE IF NOT EXISTS contact_messages (
 );
 
 ALTER TABLE contact_messages ENABLE ROW LEVEL SECURITY;
+
+-- 6. Customer billing & subscription management profiles
+CREATE TABLE IF NOT EXISTS billing_profiles (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  plan_id TEXT NOT NULL DEFAULT 'standard',
+  subscription_status TEXT NOT NULL DEFAULT 'free',
+  next_billing_date TIMESTAMP WITH TIME ZONE,
+  promo_code TEXT,
+  payment_methods JSONB NOT NULL DEFAULT '[]'::jsonb,
+  seats JSONB NOT NULL DEFAULT '[]'::jsonb,
+  billing_events JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+ALTER TABLE billing_profiles ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE tablename = 'billing_profiles' AND policyname = 'Users can view own billing profile'
+  ) THEN
+    CREATE POLICY "Users can view own billing profile" ON billing_profiles
+      FOR SELECT USING (auth.uid() = user_id);
+  END IF;
+END $$;

@@ -130,7 +130,7 @@ try {
       );
     }
 
-    for (const adminPath of ['/admin/products', '/admin/categories', '/admin/orders', '/admin/settings', '/orders']) {
+    for (const adminPath of ['/admin/products', '/admin/categories', '/admin/orders', '/admin/settings', '/orders', '/billing']) {
       const res = await fetch(`http://localhost:${PORT}${adminPath}`, { redirect: 'manual' });
       record(`Access Control: Unauthenticated GET ${adminPath}`, res.status === 307, `HTTP ${res.status}`);
     }
