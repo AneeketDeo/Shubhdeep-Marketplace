@@ -265,6 +265,7 @@ export async function POST(req: NextRequest) {
             durationMs: Date.now() - startedAt,
             metadata: {
               providerUsed: result.providerUsed,
+              modelUsed: result.modelUsed,
               preferredProvider,
               fallbackFromErrors: errors,
               hasAudio: Boolean(audioFile),
@@ -275,6 +276,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({
             ok: true,
             providerUsed: result.providerUsed,
+            modelUsed: result.modelUsed,
             fallbackNotice:
               errors.length > 0
                 ? `Primary AI provider failed (${errors[0]}), automatically switched to ${result.providerUsed.toUpperCase()}.`

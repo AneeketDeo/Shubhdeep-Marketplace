@@ -127,7 +127,9 @@ export function VoiceProductAssistant({
     try {
       const formData = new FormData();
       if (audioBlob && audioBlob.size > 0) {
-        formData.append('audio', audioBlob, 'dictation.webm');
+        const uploadName =
+          audioBlob instanceof File && audioBlob.name ? audioBlob.name : 'dictation.webm';
+        formData.append('audio', audioBlob, uploadName);
       }
       if (cleanTranscript) {
         formData.append('transcript', cleanTranscript);
@@ -230,10 +232,15 @@ export function VoiceProductAssistant({
 
     try {
       mediaStreamRef.current = stream;
+      const preferredMimeTypes = [
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+        'audio/webm;codecs=opus',
+        'audio/webm',
+      ];
       const mimeType =
-        typeof MediaRecorder !== 'undefined' &&
-        MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-          ? 'audio/webm;codecs=opus'
+        typeof MediaRecorder !== 'undefined'
+          ? preferredMimeTypes.find((t) => MediaRecorder.isTypeSupported(t))
           : undefined;
       const recorder = mimeType
         ? new MediaRecorder(stream, { mimeType })
@@ -247,15 +254,21 @@ export function VoiceProductAssistant({
       };
 
       recorder.onstop = () => {
+        const resolvedMime = (recorder.mimeType || mimeType || 'audio/webm')
+          .split(';')[0]
+          .trim();
+        const ext = resolvedMime.includes('ogg')
+          ? 'ogg'
+          : resolvedMime.includes('mp4')
+            ? 'm4a'
+            : 'webm';
         const blob =
           audioChunksRef.current.length > 0
-            ? new Blob(audioChunksRef.current, {
-                type: recorder.mimeType || 'audio/webm',
-              })
+            ? new Blob(audioChunksRef.current, { type: resolvedMime })
             : undefined;
         stream.getTracks().forEach((t) => t.stop());
         mediaStreamRef.current = null;
-        void runExtraction(blob);
+        void runExtraction(blob ? new File([blob], `dictation.${ext}`, { type: resolvedMime }) : undefined);
       };
 
       recorder.start(250);

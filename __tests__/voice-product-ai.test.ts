@@ -114,10 +114,27 @@ describe('Admin Side: AI Voice Product Assistant', () => {
     mocks.getCategoriesMock.mockResolvedValue([{ id: 'cat-pen', name: 'Pens' }]);
 
     // First Gemini model returns 404, second returns 200
-    let calls = 0;
-    global.fetch = vi.fn().mockImplementation(async () => {
-      calls++;
-      if (calls === 1) {
+    let postCalls = 0;
+    global.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (String(url).includes('/v1beta/models?')) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              {
+                name: 'models/gemini-3.8-flash',
+                supportedGenerationMethods: ['generateContent'],
+              },
+              {
+                name: 'models/gemini-3.5-flash-lite',
+                supportedGenerationMethods: ['generateContent'],
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      postCalls++;
+      if (postCalls === 1) {
         return new Response(
           JSON.stringify({ error: { code: 404, message: 'Model deprecated' } }),
           { status: 404 }
@@ -194,7 +211,7 @@ describe('Admin Side: AI Voice Product Assistant', () => {
     mocks.isAdminEmailMock.mockResolvedValue(true);
     mocks.getCategoriesMock.mockResolvedValue([{ id: 'cat-1', name: 'Notebooks' }]);
 
-    global.fetch = vi.fn().mockResolvedValue(
+    global.fetch = vi.fn().mockImplementation(async () =>
       new Response(
         JSON.stringify({
           choices: [
@@ -236,5 +253,59 @@ describe('Admin Side: AI Voice Product Assistant', () => {
     expect(json.product.mrp).toBe(120);
     expect(json.product.stock).toBe(25);
     expect(json.product.category_id).toBe('cat-1');
+  });
+
+  it('discovers active Groq models dynamically when default llama models are restricted', async () => {
+    process.env.GROQ_API_KEY = 'gsk_dynamic_discovery_key_999999';
+    mocks.getCurrentUserMock.mockResolvedValue({ id: 'admin-1', email: 'admin@example.com' });
+    mocks.isAdminEmailMock.mockResolvedValue(true);
+    mocks.getCategoriesMock.mockResolvedValue([{ id: 'cat-1', name: 'Notebooks' }]);
+
+    global.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/openai/v1/models')) {
+        return new Response(
+          JSON.stringify({
+            data: [{ id: 'openai/gpt-oss-120b', active: true }],
+          }),
+          { status: 200 }
+        );
+      }
+      const parsedBody = JSON.parse(String(init?.body || '{}'));
+      expect(parsedBody.model).toBe('openai/gpt-oss-120b');
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  title: 'Demo Spiral Book',
+                  description: 'High quality ruled notebook.',
+                  price: 80,
+                  mrp: 100,
+                  stock: 15,
+                  category_id: 'cat-1',
+                  category_name: 'Notebooks',
+                  assistantReply: 'Filled Demo Spiral Book details.',
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }) as unknown as typeof fetch;
+
+    const req = new NextRequest('http://localhost/api/admin/products/voice-extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript: 'Demo Spiral Book price 80 mrp 100 stock 15' }),
+    });
+
+    const res = await POST(req);
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.providerUsed).toBe('groq');
+    expect(json.modelUsed).toBe('openai/gpt-oss-120b');
+    expect(json.product.title).toBe('Demo Spiral Book');
   });
 });
