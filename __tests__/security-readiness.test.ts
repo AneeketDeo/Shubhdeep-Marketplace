@@ -146,4 +146,26 @@ describe('Production Readiness — Security Headers, security.txt & Secret Hygie
     expect(backToTopContent).toContain('window.scrollTo');
     expect(footerContent).not.toMatch(/\u2014|&mdash;/);
   });
+
+  it('implements clean 404 Page Checklist elements (logo, clear title, description, homepage/contact/search links, stationery illustration, zero em dashes)', () => {
+    const notFoundContent = fs.readFileSync(
+      path.join(process.cwd(), 'app/not-found.tsx'),
+      'utf8'
+    );
+    const searchContent = fs.readFileSync(
+      path.join(process.cwd(), 'components/NotFoundSearch.tsx'),
+      'utf8'
+    );
+
+    expect(notFoundContent).toContain('/logo.jpg');
+    expect(notFoundContent).toContain('404: Page Not Found');
+    expect(notFoundContent).toContain('href="/"');
+    expect(notFoundContent).toContain('href="/contact"');
+    expect(notFoundContent).toContain('<NotFoundSearch />');
+    expect(notFoundContent).toContain('<svg');
+    expect(notFoundContent).toContain('backgroundImage');
+    expect(searchContent).toContain('/category/all?search=');
+    expect(notFoundContent).not.toMatch(/\u2014|&mdash;/);
+    expect(searchContent).not.toMatch(/\u2014|&mdash;/);
+  });
 });

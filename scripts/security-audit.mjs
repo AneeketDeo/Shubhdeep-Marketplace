@@ -123,6 +123,17 @@ try {
       `HTTP ${secTxtRes.status}`
     );
 
+    const notFoundRes = await fetch(`http://localhost:${PORT}/non-existent-stationery-page-check`);
+    const notFoundBody = await notFoundRes.text();
+    record(
+      'UX & Routing: Custom 404 page renders with logo, search & home links',
+      notFoundRes.status === 404 &&
+        notFoundBody.includes('404: Page Not Found') &&
+        notFoundBody.includes('/logo.jpg') &&
+        notFoundBody.includes('/contact'),
+      `HTTP ${notFoundRes.status}`
+    );
+
     for (const legalPath of ['/privacy', '/terms', '/refund-policy', '/cookies']) {
       const legalRes = await fetch(`http://localhost:${PORT}${legalPath}`);
       const legalBody = await legalRes.text();

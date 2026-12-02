@@ -68,10 +68,20 @@ Last audited: 2026-12-02
 | **Partner logos** | Removed per preference | Removed partner strip from footer to keep footer clean and uncluttered. |
 | **Accepted payment methods** | Shown in Cart & Checkout | Removed from footer per preference; displayed on `/cart` and `/checkout` via `PaymentBadges`. |
 
+## 404 Page Checklist Status
+
+| Item | Status | Implemented in Website / Repo |
+| --- | --- | --- |
+| **Logo** | Done | Clickable **Shubhdeep Marketplace** logo mark (`/logo.jpg`) linking home in `app/not-found.tsx`. |
+| **Title** | Done | Clear Error 404 badge (`Error 404 | Missing Page`) and prominent display heading (`404: Page Not Found`) plus page SEO metadata title. |
+| **Description** | Done | Friendly stationery-themed explanation explaining why the user landed here (typo, moved, or removed page). |
+| **Links & search bar** | Done | Prominent **Return to Homepage** (`/`), **Contact Support** (`/contact`), interactive catalog **Search Bar** (`NotFoundSearch` navigating to `/category/all?search=...`), plus quick links to `/category/all`, `/wishlist`, and `/orders`. |
+| **Illustrations, patterns & visual flair** | Done | Styled in **Academic Parchment** (`surface-warm`) with ruled-grid desk background pattern and a custom inline SVG illustration of an open spiral `404` notebook, ruler, and fountain pen. |
+
 ## Operational & Payment Go-Live Status
 
-- [x] **Security Headers & `security.txt`**: Active & verified (`26/26` checks passed, including `/refund-policy` `200`, `/billing` `307`, `/admin/logs` `307`, and `/api/admin/products`, `/api/admin/products/voice-extract` & `/api/admin/logs` `401` protection).
-- [x] **Automated Unit, Integration & Security Suite**: `57/57` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
+- [x] **Security Headers & `security.txt`**: Active & verified (`27/27` checks passed, including custom `404` page, `/refund-policy` `200`, `/billing` `307`, `/admin/logs` `307`, and `/api/admin/products`, `/api/admin/products/voice-extract` & `/api/admin/logs` `401` protection).
+- [x] **Automated Unit, Integration & Security Suite**: `58/58` Vitest tests + Excel test report (`docs/Shubhdeep-Marketplace-Test-Cases.xlsx`).
 - [x] **Stitch Design System & Storefront Revamp**: Applied Google Stitch **Academic Parchment** tokens, revamped `/` storefront homepage with **Offer Closes In** countdown, **Curated Package Bundles / Kits**, **Wishlist** (`/wishlist`), **Real Product Ratings & Reviews** (`/product/[id]` + `product_reviews` / Supabase store with zero fake ratings), **Selling Price + MRP Strikethrough**, and **7-Day Replacement & Refund Policy** (`/refund-policy`).
 - [x] **SOC 2 365-Day Audit & Log Retention Policy**: Enforced `SOC2_LOG_RETENTION_DAYS >= 365` with automatic secret redaction, `retain_until` tracking in `application_logs`, tamper-resistant pruning (only logs > 365 days can be pruned), and Admin Audit Viewer (`/admin/logs`).
 - [x] **Preloaded Shipping Rule & Opt-In Variants**: Preloaded user order count in `Providers` to eliminate Cart/Checkout shipping fee flicker (`Free` on 1st non-cancelled order and on subsequent orders `>= ₹500`, otherwise `₹49`), announced via top `AnnouncementBanner`, with product variants explicitly configurable in Admin Add/Edit & `/api/admin/products` and omitted by default unless enabled.
