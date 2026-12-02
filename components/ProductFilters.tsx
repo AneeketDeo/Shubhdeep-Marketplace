@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Category } from '@/lib/types/database';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Filter, RotateCcw } from 'lucide-react';
 
 type ProductFiltersProps = {
@@ -33,12 +33,27 @@ export function ProductFilters({
   const [sort, setSort] = useState(currentSort);
   const [discountOnly, setDiscountOnly] = useState(currentDiscountOnly);
 
+  const latestRef = useRef({
+    search: currentSearch,
+    minPrice: currentMinPrice,
+    maxPrice: currentMaxPrice,
+    sort: currentSort,
+    discountOnly: currentDiscountOnly,
+  });
+
   useEffect(() => {
     setSearch(currentSearch);
     setMinPrice(currentMinPrice);
     setMaxPrice(currentMaxPrice);
     setSort(currentSort);
     setDiscountOnly(currentDiscountOnly);
+    latestRef.current = {
+      search: currentSearch,
+      minPrice: currentMinPrice,
+      maxPrice: currentMaxPrice,
+      sort: currentSort,
+      discountOnly: currentDiscountOnly,
+    };
   }, [currentSearch, currentMinPrice, currentMaxPrice, currentSort, currentDiscountOnly]);
 
   const navigateWithParams = (
@@ -53,12 +68,14 @@ export function ProductFilters({
   ) => {
     const params = new URLSearchParams(searchParams.toString());
 
-    const nextSearch = overrides.search !== undefined ? overrides.search : search;
-    const nextSort = overrides.sort !== undefined ? overrides.sort : sort;
-    const nextMin = overrides.minPrice !== undefined ? overrides.minPrice : minPrice;
-    const nextMax = overrides.maxPrice !== undefined ? overrides.maxPrice : maxPrice;
-    const nextDiscount =
-      overrides.discountOnly !== undefined ? overrides.discountOnly : discountOnly;
+    const merged = { ...latestRef.current, ...overrides };
+    latestRef.current = merged;
+
+    const nextSearch = merged.search;
+    const nextSort = merged.sort;
+    const nextMin = merged.minPrice;
+    const nextMax = merged.maxPrice;
+    const nextDiscount = merged.discountOnly;
 
     if (nextSearch.trim()) params.set('search', nextSearch.trim());
     else params.delete('search');
@@ -90,6 +107,13 @@ export function ProductFilters({
     setMaxPrice('');
     setSort('');
     setDiscountOnly(false);
+    latestRef.current = {
+      search: '',
+      minPrice: '',
+      maxPrice: '',
+      sort: '',
+      discountOnly: false,
+    };
     router.push('/category/all');
   };
 
@@ -132,7 +156,10 @@ export function ProductFilters({
           aria-label="Filter by keyword"
           placeholder="Keyword..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            latestRef.current.search = e.target.value;
+          }}
           className="px-3 py-2 border border-gray-300 rounded-xl text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 w-44"
         />
 
@@ -142,7 +169,10 @@ export function ProductFilters({
           aria-label="Minimum price"
           placeholder="Min ₹"
           value={minPrice}
-          onChange={(e) => setMinPrice(e.target.value)}
+          onChange={(e) => {
+            setMinPrice(e.target.value);
+            latestRef.current.minPrice = e.target.value;
+          }}
           className="px-3 py-2 border border-gray-300 rounded-xl text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 w-24"
         />
 
@@ -152,7 +182,10 @@ export function ProductFilters({
           aria-label="Maximum price"
           placeholder="Max ₹"
           value={maxPrice}
-          onChange={(e) => setMaxPrice(e.target.value)}
+          onChange={(e) => {
+            setMaxPrice(e.target.value);
+            latestRef.current.maxPrice = e.target.value;
+          }}
           className="px-3 py-2 border border-gray-300 rounded-xl text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 w-24"
         />
 
