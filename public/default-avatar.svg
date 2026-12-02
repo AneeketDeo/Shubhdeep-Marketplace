@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-label="Default user avatar">
+  <defs>
+    <linearGradient id="sdAvatarBg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e0e7ff" />
+      <stop offset="100%" stop-color="#fef3c7" />
+    </linearGradient>
+    <linearGradient id="sdAvatarSilhouette" x1="64" y1="24" x2="64" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#312e81" />
+      <stop offset="100%" stop-color="#1a146b" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="64" fill="url(#sdAvatarBg)" />
+  <circle cx="64" cy="64" r="61" stroke="#c7d2fe" stroke-width="3" />
+  <circle cx="64" cy="46" r="21" fill="url(#sdAvatarSilhouette)" />
+  <path
+    d="M25 112c4-21 19-33 39-33s35 12 39 33"
+    fill="url(#sdAvatarSilhouette)"
+  />
+  <circle cx="96" cy="96" r="8" fill="#fe932c" opacity="0.9" />
+</svg>

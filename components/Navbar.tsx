@@ -9,6 +9,7 @@ import {
   Package,
   Search,
   LogOut,
+  LogIn,
   ShieldCheck,
   Loader2,
   CreditCard,
@@ -16,6 +17,9 @@ import {
   Sparkles,
   RotateCcw,
   Phone,
+  User,
+  Settings,
+  ChevronDown,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -23,6 +27,11 @@ import { createClient } from '@/lib/supabase/client';
 import { useAppAuth } from '@/components/Providers';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Category, Product } from '@/lib/types/database';
+import {
+  DEFAULT_USER_AVATAR,
+  deriveDisplayName,
+  getUserAvatarSrc,
+} from '@/lib/utils/profile';
 
 const searchCache = new Map<string, Product[]>();
 
@@ -42,15 +51,41 @@ export function Navbar({ categories = [] }: NavbarProps) {
   const [suggestions, setSuggestions] = useState<Product[]>([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+
   const searchBoxRef = useRef<HTMLFormElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
 
-  const { user, isAdmin, refreshUser, showToast } = useAppAuth();
+  const { user, userProfile, isAdmin, refreshUser, showToast } = useAppAuth();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  const resolvedAvatar = getUserAvatarSrc(
+    userProfile?.avatarUrl,
+    typeof user?.user_metadata?.avatar_url === 'string'
+      ? user.user_metadata.avatar_url
+      : null
+  );
+
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [resolvedAvatar]);
+
+  const avatarSrc = avatarLoadError ? DEFAULT_USER_AVATAR : resolvedAvatar;
+  const displayName = user
+    ? deriveDisplayName(
+        userProfile?.fullName,
+        typeof user.user_metadata?.full_name === 'string'
+          ? user.user_metadata.full_name
+          : null,
+        user.email
+      )
+    : 'Guest Account';
 
   // Sync category dropdown when browsing a category page
   useEffect(() => {
@@ -62,14 +97,18 @@ export function Navbar({ categories = [] }: NavbarProps) {
     } else if (pathname === '/') {
       setSelectedCategory('all');
     }
+    setShowProfileMenu(false);
   }, [pathname, categories]);
 
-  // Global Cmd/Ctrl + K focus shortcut matching Stitch Academic Marketplace bar
+  // Global Cmd/Ctrl + K focus shortcut and Escape closing menus
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         searchInputRef.current?.focus();
+      } else if (e.key === 'Escape') {
+        setShowDropdown(false);
+        setShowProfileMenu(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -78,8 +117,12 @@ export function Navbar({ categories = [] }: NavbarProps) {
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (searchBoxRef.current && !searchBoxRef.current.contains(target)) {
         setShowDropdown(false);
+      }
+      if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
+        setShowProfileMenu(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -116,8 +159,8 @@ export function Navbar({ categories = [] }: NavbarProps) {
         const items: Product[] = Array.isArray(data.results) ? data.results : [];
         searchCache.set(cacheKey, items);
         setSuggestions(items);
-      } catch (err: any) {
-        if (err?.name !== 'AbortError') {
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name !== 'AbortError') {
           setSuggestions([]);
         }
       } finally {
@@ -144,6 +187,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
   };
 
   const handleSignOut = async () => {
+    setShowProfileMenu(false);
     try {
       const supabase = createClient();
       await supabase.auth.signOut();
@@ -160,9 +204,9 @@ export function Navbar({ categories = [] }: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-50 w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-gray-900 dark:text-slate-100 border-b border-gray-200 dark:border-slate-800 shadow-[0_1px_8px_rgba(0,0,0,0.04)] transition-colors">
-      {/* Main Row: Brand + Stitch Omni-Search + Utility Cluster */}
+      {/* Main Row: Brand + Stitch Omni-Search + Right Utility Cluster with Profile Button */}
       <div className="container mx-auto px-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 py-3 md:py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 py-3 md:py-3.5">
           {/* Brand Logo */}
           <Link href="/" className="flex items-center gap-2.5 group shrink-0">
             <div className="relative h-11 w-11 rounded-xl overflow-hidden border border-indigo-200 dark:border-slate-700 bg-black flex-shrink-0 shadow-sm">
@@ -299,36 +343,16 @@ export function Navbar({ categories = [] }: NavbarProps) {
             )}
           </form>
 
-          {/* Right Action Cluster */}
+          {/* Right Action Cluster + Rightmost User Profile Button */}
           <div className="order-2 md:order-3 flex items-center gap-2 sm:gap-2.5 text-sm font-medium shrink-0">
-            {user && (
-              <>
-                <Link
-                  href="/orders"
-                  aria-label="Track orders"
-                  className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-gray-700 dark:text-slate-200 hover:text-primary-deep dark:hover:text-amber-300 transition"
-                >
-                  <Package className="h-4 w-4" />
-                  <span className="hidden xl:inline text-xs font-semibold">Orders</span>
-                </Link>
-                <Link
-                  href="/billing"
-                  aria-label="Billing and plans"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-gray-700 dark:text-slate-200 hover:text-primary-deep dark:hover:text-amber-300 transition"
-                >
-                  <CreditCard className="h-4 w-4" />
-                  <span className="hidden xl:inline text-xs font-semibold">Billing</span>
-                </Link>
-                {isAdmin && (
-                  <Link
-                    href="/admin/products"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900 text-xs font-semibold transition"
-                  >
-                    <ShieldCheck className="h-4 w-4" />
-                    <span className="hidden sm:inline">Admin</span>
-                  </Link>
-                )}
-              </>
+            {user && isAdmin && (
+              <Link
+                href="/admin/products"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900 text-xs font-semibold transition"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                <span className="hidden sm:inline">Admin</span>
+              </Link>
             )}
 
             {/* Wishlist Pill */}
@@ -358,7 +382,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
                   ? `Shopping cart with ${itemCount} item${itemCount === 1 ? '' : 's'}`
                   : 'Shopping cart'
               }
-              className="relative inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#eaedff] dark:bg-slate-800 hover:bg-[#e2e7ff] dark:hover:bg-slate-700 text-primary-deep dark:text-white border border-indigo-200/70 dark:border-slate-700 transition"
+              className="relative inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#eaedff] dark:bg-slate-800 hover:bg-[#e2e7ff] dark:hover:bg-slate-700 text-primary-deep dark:text-white border border-indigo-200/70 dark:border-slate-700 transition"
             >
               <ShoppingBag className="h-4 w-4 flex-shrink-0" />
               <div className="hidden sm:flex flex-col text-left leading-tight">
@@ -376,28 +400,172 @@ export function Navbar({ categories = [] }: NavbarProps) {
               )}
             </Link>
 
-            {/* Auth Sign In / Out Divider */}
-            <div className="pl-1.5 border-l border-gray-200 dark:border-slate-700 flex items-center gap-1.5">
-              {user ? (
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  aria-label="Sign out"
-                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-700 dark:text-slate-200 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50/60 dark:hover:bg-slate-800 transition"
-                >
-                  <LogOut className="h-4 w-4" />
-                  <span className="hidden sm:inline">Sign Out</span>
-                </button>
-              ) : (
-                <Link
-                  href="/auth/login"
-                  className="px-3 py-1.5 rounded-xl bg-primary-deep dark:bg-indigo-600 text-white text-xs sm:text-sm font-semibold hover:bg-primary-container dark:hover:bg-indigo-500 transition whitespace-nowrap"
-                >
-                  Sign In
-                </Link>
-              )}
+            {!user && (
+              <Link
+                href="/auth/login"
+                className="hidden sm:inline-flex px-3 py-1.5 rounded-xl bg-primary-deep dark:bg-indigo-600 text-white text-xs sm:text-sm font-semibold hover:bg-primary-container dark:hover:bg-indigo-500 transition whitespace-nowrap"
+              >
+                Sign In
+              </Link>
+            )}
 
-              <ThemeToggle />
+            {/* Rightmost User Profile Button & Dropdown Menu */}
+            <div ref={profileMenuRef} className="relative pl-1.5 border-l border-gray-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setShowProfileMenu((prev) => !prev)}
+                aria-label="User profile menu"
+                aria-haspopup="menu"
+                aria-expanded={showProfileMenu}
+                className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-full border border-indigo-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#f2f3ff] dark:hover:bg-slate-700 transition shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={avatarSrc}
+                  alt={displayName}
+                  onError={() => setAvatarLoadError(true)}
+                  className="h-8 w-8 rounded-full object-cover border border-indigo-100 dark:border-slate-600 bg-indigo-50"
+                />
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-gray-500 dark:text-slate-300 transition-transform ${
+                    showProfileMenu ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showProfileMenu && (
+                <div
+                  role="menu"
+                  aria-label="User account navigation"
+                  className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-2xl overflow-hidden z-50"
+                >
+                  {/* Profile Header */}
+                  <div className="px-4 py-3 bg-[#f2f3ff]/80 dark:bg-slate-800/80 border-b border-gray-100 dark:border-slate-800 flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={avatarSrc}
+                      alt={displayName}
+                      onError={() => setAvatarLoadError(true)}
+                      className="h-10 w-10 rounded-full object-cover border border-indigo-200 dark:border-slate-600 bg-indigo-50 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                        {displayName}
+                      </p>
+                      <p className="text-xs text-gray-600 dark:text-slate-400 truncate">
+                        {user?.email || 'Sign in to sync profile & orders'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Account Links */}
+                  <div className="p-2 space-y-1">
+                    <Link
+                      href="/profile"
+                      role="menuitem"
+                      onClick={() => setShowProfileMenu(false)}
+                      className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-indigo-50/80 dark:hover:bg-slate-800 transition"
+                    >
+                      <User className="h-4 w-4 text-primary-deep dark:text-indigo-300 shrink-0" />
+                      <div>
+                        <span className="block text-sm font-semibold">User Profile</span>
+                        <span className="block text-[11px] text-gray-500 dark:text-slate-400">
+                          Photo &amp; personal details
+                        </span>
+                      </div>
+                    </Link>
+
+                    <Link
+                      href="/orders"
+                      role="menuitem"
+                      onClick={() => setShowProfileMenu(false)}
+                      className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-indigo-50/80 dark:hover:bg-slate-800 transition"
+                    >
+                      <Package className="h-4 w-4 text-primary-deep dark:text-indigo-300 shrink-0" />
+                      <div>
+                        <span className="block text-sm font-semibold">Orders</span>
+                        <span className="block text-[11px] text-gray-500 dark:text-slate-400">
+                          Track shipments &amp; invoices
+                        </span>
+                      </div>
+                    </Link>
+
+                    <Link
+                      href="/billing"
+                      role="menuitem"
+                      onClick={() => setShowProfileMenu(false)}
+                      className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-indigo-50/80 dark:hover:bg-slate-800 transition"
+                    >
+                      <CreditCard className="h-4 w-4 text-primary-deep dark:text-indigo-300 shrink-0" />
+                      <div>
+                        <span className="block text-sm font-semibold">Billing</span>
+                        <span className="block text-[11px] text-gray-500 dark:text-slate-400">
+                          Plans, cards &amp; promo codes
+                        </span>
+                      </div>
+                    </Link>
+
+                    {/* Settings + Dark Mode nested directly under Settings */}
+                    <div className="rounded-xl bg-gray-50/70 dark:bg-slate-800/40 p-1">
+                      <Link
+                        href="/settings"
+                        role="menuitem"
+                        onClick={() => setShowProfileMenu(false)}
+                        className="flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-indigo-50/80 dark:hover:bg-slate-800 transition"
+                      >
+                        <Settings className="h-4 w-4 text-primary-deep dark:text-indigo-300 shrink-0" />
+                        <div>
+                          <span className="block text-sm font-semibold">Settings</span>
+                          <span className="block text-[11px] text-gray-500 dark:text-slate-400">
+                            Appearance &amp; preferences
+                          </span>
+                        </div>
+                      </Link>
+                      <div className="pl-5 ml-3 border-l-2 border-indigo-200 dark:border-slate-700 mt-0.5 mb-1">
+                        <ThemeToggle variant="menu-row" />
+                      </div>
+                    </div>
+
+                    {user && isAdmin && (
+                      <Link
+                        href="/admin/products"
+                        role="menuitem"
+                        onClick={() => setShowProfileMenu(false)}
+                        className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-indigo-50/80 dark:hover:bg-slate-800 transition sm:hidden"
+                      >
+                        <ShieldCheck className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
+                        <span className="text-sm font-semibold">Admin Dashboard</span>
+                      </Link>
+                    )}
+                  </div>
+
+                  {/* Sign Out / Sign In Action */}
+                  <div className="p-2 border-t border-gray-100 dark:border-slate-800">
+                    {user ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleSignOut}
+                        aria-label="Sign out"
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition"
+                      >
+                        <LogOut className="h-4 w-4 shrink-0" />
+                        <span>Sign Out</span>
+                      </button>
+                    ) : (
+                      <Link
+                        href="/auth/login"
+                        role="menuitem"
+                        onClick={() => setShowProfileMenu(false)}
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold text-primary-deep dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-slate-800 transition"
+                      >
+                        <LogIn className="h-4 w-4 shrink-0" />
+                        <span>Sign In / Create Account</span>
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

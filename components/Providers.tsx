@@ -6,6 +6,7 @@ import type { User } from '@supabase/supabase-js';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { CheckCircle2, AlertCircle, X } from 'lucide-react';
+import type { UserProfileData } from '@/lib/utils/profile';
 
 type ToastState = {
   id: number;
@@ -17,11 +18,13 @@ type ToastState = {
 
 type AppContextValue = {
   user: User | null;
+  userProfile: UserProfileData | null;
   isAdmin: boolean;
   authLoading: boolean;
   priorOrderCount: number | null;
   shippingStatusLoading: boolean;
   refreshUser: () => Promise<User | null>;
+  refreshProfile: (forceUserId?: string) => Promise<UserProfileData | null>;
   refreshShippingStatus: (forceUserId?: string) => Promise<number | null>;
   showToast: (
     message: string,
@@ -35,16 +38,19 @@ type AppContextValue = {
 
 const AppContext = createContext<AppContextValue>({
   user: null,
+  userProfile: null,
   isAdmin: false,
   authLoading: true,
   priorOrderCount: null,
   shippingStatusLoading: false,
   refreshUser: async () => null,
+  refreshProfile: async () => null,
   refreshShippingStatus: async () => null,
   showToast: () => {},
 });
 
 const SHIPPING_CACHE_PREFIX = 'sd_prior_orders_v1_';
+const PROFILE_CACHE_PREFIX = 'sd_user_profile_v1_';
 
 function checkIsAdminEmail(email?: string | null): boolean {
   const adminEmail = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase();
@@ -55,10 +61,55 @@ function checkIsAdminEmail(email?: string | null): boolean {
 export function Providers({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [priorOrderCount, setPriorOrderCount] = useState<number | null>(null);
   const [shippingStatusLoading, setShippingStatusLoading] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
+
+  const refreshProfile = useCallback(
+    async (forceUserId?: string): Promise<UserProfileData | null> => {
+      const targetUserId = forceUserId || user?.id;
+      if (!targetUserId) {
+        setUserProfile(null);
+        return null;
+      }
+
+      try {
+        const cached = sessionStorage.getItem(`${PROFILE_CACHE_PREFIX}${targetUserId}`);
+        if (cached) {
+          const parsed = JSON.parse(cached) as UserProfileData;
+          if (parsed && typeof parsed === 'object') {
+            setUserProfile(parsed);
+          }
+        }
+      } catch {
+        // ignore storage access issues
+      }
+
+      try {
+        const res = await fetch('/api/profile', { cache: 'no-store' });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const nextProfile = (data?.profile ?? null) as UserProfileData | null;
+        setUserProfile(nextProfile);
+        try {
+          if (nextProfile) {
+            sessionStorage.setItem(
+              `${PROFILE_CACHE_PREFIX}${targetUserId}`,
+              JSON.stringify(nextProfile)
+            );
+          }
+        } catch {
+          // ignore storage quota errors
+        }
+        return nextProfile;
+      } catch {
+        return null;
+      }
+    },
+    [user?.id]
+  );
 
   const refreshShippingStatus = useCallback(
     async (forceUserId?: string): Promise<number | null> => {
@@ -122,11 +173,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       } = await supabase.auth.getUser();
       setUser(fetchedUser ?? null);
       if (!fetchedUser) {
+        setUserProfile(null);
         setPriorOrderCount(null);
       }
       return fetchedUser ?? null;
     } catch {
       setUser(null);
+      setUserProfile(null);
       setPriorOrderCount(null);
       return null;
     } finally {
@@ -140,12 +193,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!user?.id) {
+      setUserProfile(null);
       setPriorOrderCount(null);
       setShippingStatusLoading(false);
       return;
     }
     refreshShippingStatus(user.id);
-  }, [user?.id, refreshShippingStatus]);
+    refreshProfile(user.id);
+  }, [user?.id, refreshShippingStatus, refreshProfile]);
 
   useEffect(() => {
     if (
@@ -162,6 +217,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       const nextUser = session?.user ?? null;
       setUser(nextUser);
       if (!nextUser) {
+        setUserProfile(null);
         setPriorOrderCount(null);
       }
       setAuthLoading(false);
@@ -202,11 +258,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <AppContext.Provider
       value={{
         user,
+        userProfile,
         isAdmin,
         authLoading,
         priorOrderCount,
         shippingStatusLoading,
         refreshUser,
+        refreshProfile,
         refreshShippingStatus,
         showToast,
       }}
