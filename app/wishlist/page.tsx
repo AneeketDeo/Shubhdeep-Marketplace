@@ -8,9 +8,6 @@ import { Heart, ShoppingCart, Trash2, ArrowRight } from 'lucide-react';
 import { useWishlistStore, WishlistItem } from '@/lib/store/wishlist';
 import { useCartStore } from '@/lib/store/cart';
 import { useAppAuth } from '@/components/Providers';
-import { getDefaultVariantSelection } from '@/lib/utils/variants';
-import { getBaselineRatingSummary } from '@/lib/utils/reviews';
-import { StarRating } from '@/components/StarRating';
 
 export default function WishlistPage() {
   const router = useRouter();
@@ -38,7 +35,6 @@ export default function WishlistPage() {
       image: item.image || '/placeholder-product.svg',
       stock: item.stock,
       categoryName: item.categoryName,
-      variant: getDefaultVariantSelection(item.title, item.categoryName),
     });
 
     if (!res.ok) {
@@ -113,7 +109,6 @@ export default function WishlistPage() {
             const discountPct = hasDiscount
               ? Math.round(((item.mrp! - item.price) / item.mrp!) * 100)
               : 0;
-            const rating = getBaselineRatingSummary(item.id, item.title);
 
             return (
               <div
@@ -150,9 +145,6 @@ export default function WishlistPage() {
                     >
                       {item.title}
                     </Link>
-                    <div className="mt-1.5">
-                      <StarRating rating={rating.average} count={rating.count} />
-                    </div>
                   </div>
 
                   <div className="flex items-baseline gap-2 flex-wrap">

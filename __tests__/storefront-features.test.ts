@@ -1,13 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useWishlistStore } from '@/lib/store/wishlist';
-import {
-  getBaselineRatingSummary,
-  combineRatingSummary,
-} from '@/lib/utils/reviews';
+import { summarizeReviews } from '@/lib/utils/reviews';
 import { buildCuratedBundles } from '@/lib/utils/bundles';
+import { parseVariantListInput, sanitizeVariantOptions } from '@/lib/utils/variants';
 import { Product } from '@/lib/types/database';
 
-describe('Storefront Features — Wishlist, Product Ratings & Package Bundles', () => {
+describe('Storefront Features — Wishlist, Real Product Ratings, Explicit Variants & Bundles', () => {
   beforeEach(() => {
     useWishlistStore.getState().clearWishlist();
   });
@@ -38,28 +36,40 @@ describe('Storefront Features — Wishlist, Product Ratings & Package Bundles', 
     expect(useWishlistStore.getState().items).toHaveLength(0);
   });
 
-  it('computes deterministic baseline ratings and merges live customer reviews', () => {
-    const baseA = getBaselineRatingSummary('p-101', 'Classmate Notebook');
-    const baseB = getBaselineRatingSummary('p-101', 'Classmate Notebook');
-    expect(baseA).toEqual(baseB);
-    expect(baseA.average).toBeGreaterThanOrEqual(4.4);
-    expect(baseA.average).toBeLessThanOrEqual(4.9);
+  it('returns zero rating summary without fake data and summarizes real reviews accurately', () => {
+    expect(summarizeReviews([])).toEqual({ average: 0, count: 0 });
 
-    const combined = combineRatingSummary(
-      { average: 4.5, count: 10 },
-      [
-        {
-          id: 'r1',
-          productId: 'p-101',
-          authorName: 'Aditi',
-          rating: 5,
-          comment: 'Crisp pages',
-          createdAt: new Date().toISOString(),
-        },
-      ]
-    );
-    expect(combined.count).toBe(11);
-    expect(combined.average).toBe(4.5);
+    const realSummary = summarizeReviews([
+      {
+        id: 'r1',
+        productId: 'p-101',
+        authorName: 'Aditi',
+        rating: 5,
+        comment: 'Crisp pages',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 'r2',
+        productId: 'p-101',
+        authorName: 'Rohan',
+        rating: 4,
+        comment: 'Good binding',
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    expect(realSummary.count).toBe(2);
+    expect(realSummary.average).toBe(4.5);
+  });
+
+  it('parses and sanitizes admin-configured variant options and returns null when empty', () => {
+    expect(sanitizeVariantOptions(null)).toBeNull();
+    expect(sanitizeVariantOptions({ colors: [], sizes: [] })).toBeNull();
+
+    const parsed = sanitizeVariantOptions({
+      colors: parseVariantListInput('Ivory White, Crimson Red, Ivory White'),
+      sizes: [],
+    });
+    expect(parsed).toEqual({ colors: ['Ivory White', 'Crimson Red'] });
   });
 
   it('builds stationery package bundles cleanly from in-stock catalog products', () => {

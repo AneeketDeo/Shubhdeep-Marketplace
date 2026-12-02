@@ -10,6 +10,7 @@ import { ProductCard } from '@/components/ProductCard';
 import { OfferCountdown } from '@/components/OfferCountdown';
 import { BundleKitsSection } from '@/components/BundleKitsSection';
 import { buildCuratedBundles } from '@/lib/utils/bundles';
+import { getAllProductRatingSummaries } from '@/lib/actions/reviews';
 import {
   ArrowRight,
   Sparkles,
@@ -23,11 +24,23 @@ import {
 export const revalidate = 60;
 
 export default async function Home() {
-  const [categories, featuredProducts, allProducts] = await Promise.all([
+  const [categories, featuredProducts, allProducts, ratingSummaries] = await Promise.all([
     getCategories(),
     getFeaturedProducts(),
     getProducts({ includeOutOfStock: true }),
+    getAllProductRatingSummaries(),
   ]);
+
+  const ratedProductsList = Object.values(ratingSummaries);
+  const totalRealReviews = ratedProductsList.reduce((sum, r) => sum + r.count, 0);
+  const overallAvgRating =
+    totalRealReviews > 0
+      ? Math.round(
+          (ratedProductsList.reduce((sum, r) => sum + r.average * r.count, 0) /
+            totalRealReviews) *
+            10
+        ) / 10
+      : 0;
 
   const discountedDeals = [...allProducts]
     .filter((p) => p.stock > 0 && getDiscountPercentage(p.price, p.mrp) > 0)
@@ -100,11 +113,23 @@ export default async function Home() {
             {/* Trust Micro-Badges */}
             <div className="grid grid-cols-3 gap-4 pt-4 border-t border-amber-200/80 max-w-lg text-xs">
               <div>
-                <p className="font-extrabold text-base text-navy-ink flex items-center gap-1">
-                  <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
-                  4.8 / 5
-                </p>
-                <p className="text-gray-600">Rated by shoppers</p>
+                {totalRealReviews > 0 ? (
+                  <>
+                    <p className="font-extrabold text-base text-navy-ink flex items-center gap-1">
+                      <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
+                      {overallAvgRating.toFixed(1)} / 5
+                    </p>
+                    <p className="text-gray-600">{totalRealReviews} customer review{totalRealReviews === 1 ? '' : 's'}</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-extrabold text-base text-navy-ink flex items-center gap-1">
+                      <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                      Genuine Stock
+                    </p>
+                    <p className="text-gray-600">Direct curated brands</p>
+                  </>
+                )}
               </div>
               <div>
                 <p className="font-extrabold text-base text-navy-ink">Free Delivery</p>
@@ -159,7 +184,11 @@ export default async function Home() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {flashDeals.map((product) => (
-              <ProductCard key={product.id} product={product} />
+              <ProductCard
+                key={product.id}
+                product={product}
+                ratingSummary={ratingSummaries[product.id] || null}
+              />
             ))}
           </div>
         </section>
@@ -225,7 +254,11 @@ export default async function Home() {
         {featuredProducts.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
             {featuredProducts.map((product) => (
-              <ProductCard key={product.id} product={product} />
+              <ProductCard
+                key={product.id}
+                product={product}
+                ratingSummary={ratingSummaries[product.id] || null}
+              />
             ))}
           </div>
         ) : (

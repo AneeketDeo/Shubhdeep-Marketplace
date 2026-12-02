@@ -163,6 +163,13 @@ try {
     });
     record('API Auth: Unauthenticated POST /api/admin/products/voice-extract', voicePost.status === 401, `HTTP ${voicePost.status}`);
 
+    const adminCreateProdPost = await fetch(`http://localhost:${PORT}/api/admin/products`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Test' }),
+    });
+    record('API Auth: Unauthenticated POST /api/admin/products', adminCreateProdPost.status === 401, `HTTP ${adminCreateProdPost.status}`);
+
     const badContact = await fetch(`http://localhost:${PORT}/api/contact`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

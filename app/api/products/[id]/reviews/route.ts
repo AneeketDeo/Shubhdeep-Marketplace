@@ -1,13 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getCurrentUser } from '@/lib/actions/auth';
 import { logAppEvent } from '@/lib/utils/logger';
+import {
+  getReviewsForProduct,
+  saveReviewToSettingsStore,
+} from '@/lib/actions/reviews';
 
 const reviewSchema = z.object({
   rating: z.number().int().min(1).max(5),
-  comment: z.string().trim().min(3, 'Please write a short review (at least 3 characters)').max(600),
+  comment: z
+    .string()
+    .trim()
+    .min(3, 'Please write a short review (at least 3 characters)')
+    .max(600),
 });
 
 export async function GET(
@@ -16,32 +24,7 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-      return NextResponse.json({ reviews: [] });
-    }
-
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from('product_reviews')
-      .select('id, product_id, author_name, rating, comment, created_at')
-      .eq('product_id', id)
-      .order('created_at', { ascending: false })
-      .limit(30);
-
-    if (error) {
-      return NextResponse.json({ reviews: [] });
-    }
-
-    const reviews = (data || []).map((row) => ({
-      id: row.id,
-      productId: row.product_id,
-      authorName: row.author_name || 'Verified Buyer',
-      rating: Number(row.rating),
-      comment: row.comment,
-      createdAt: row.created_at,
-      verified: true,
-    }));
-
+    const reviews = await getReviewsForProduct(id);
     return NextResponse.json({ reviews });
   } catch {
     return NextResponse.json({ reviews: [] });
@@ -76,7 +59,7 @@ export async function POST(
       (user.email ? user.email.split('@')[0] : 'Customer');
 
     const fallbackReview = {
-      id: `rev_${Date.now()}`,
+      id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       productId,
       authorName,
       rating: parsed.data.rating,
@@ -84,6 +67,9 @@ export async function POST(
       createdAt: new Date().toISOString(),
       verified: true,
     };
+
+    let savedReview = fallbackReview;
+    let persisted = false;
 
     if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
       try {
@@ -101,35 +87,42 @@ export async function POST(
           .single();
 
         if (!error && inserted) {
-          await logAppEvent({
-            level: 'info',
-            category: 'catalog',
-            event: 'product.review_created',
-            message: `Review (${parsed.data.rating}/5) added for product ${productId}`,
-            userId: user.id,
-            actorEmail: user.email,
-          });
-          return NextResponse.json({
-            persistedToDb: true,
-            review: {
-              id: inserted.id,
-              productId: inserted.product_id,
-              authorName: inserted.author_name,
-              rating: Number(inserted.rating),
-              comment: inserted.comment,
-              createdAt: inserted.created_at,
-              verified: true,
-            },
-          });
+          persisted = true;
+          savedReview = {
+            id: inserted.id,
+            productId: inserted.product_id,
+            authorName: inserted.author_name,
+            rating: Number(inserted.rating),
+            comment: inserted.comment,
+            createdAt: inserted.created_at,
+            verified: true,
+          };
         }
       } catch {
-        // Fallback smoothly if table migration has not been applied yet
+        // Fallback to settings table below
       }
+
+      if (!persisted) {
+        persisted = await saveReviewToSettingsStore(fallbackReview);
+      }
+
+      await logAppEvent({
+        level: 'info',
+        category: 'catalog',
+        event: 'product.review_created',
+        message: `Review (${parsed.data.rating}/5) added for product ${productId}`,
+        userId: user.id,
+        actorEmail: user.email,
+      });
     }
 
+    revalidatePath('/');
+    revalidatePath(`/product/${productId}`);
+    revalidatePath('/category/all');
+
     return NextResponse.json({
-      persistedToDb: false,
-      review: fallbackReview,
+      persistedToDb: persisted,
+      review: savedReview,
     });
   } catch {
     return NextResponse.json({ error: 'Unable to submit review' }, { status: 500 });

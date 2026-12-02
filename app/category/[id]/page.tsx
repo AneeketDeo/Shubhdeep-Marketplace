@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getProducts, getCategories, ProductSortBy } from '@/lib/actions/products';
+import { getAllProductRatingSummaries } from '@/lib/actions/reviews';
 import { ProductCard } from '@/components/ProductCard';
 import { ProductFilters } from '@/components/ProductFilters';
 
@@ -24,7 +25,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
   const parsedMax = maxPrice ? Number(maxPrice) : undefined;
   const discountOnly = discount === 'true';
 
-  const [products, categories] = await Promise.all([
+  const [products, categories, ratingSummaries] = await Promise.all([
     getProducts({
       categoryId: id,
       search,
@@ -34,6 +35,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
       discountOnly,
     }),
     getCategories(),
+    getAllProductRatingSummaries(),
   ]);
 
   const categoryName =
@@ -103,7 +105,11 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
           {products.map((product) => (
-            <ProductCard key={product.id} product={product} />
+            <ProductCard
+              key={product.id}
+              product={product}
+              ratingSummary={ratingSummaries[product.id] || null}
+            />
           ))}
         </div>
       )}

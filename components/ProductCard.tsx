@@ -2,22 +2,23 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Product } from '@/lib/types/database';
 import { useCartStore } from '@/lib/store/cart';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import { useAppAuth } from '@/components/Providers';
 import { ShoppingCart, Check, Heart } from 'lucide-react';
-import { getDefaultVariantSelection } from '@/lib/utils/variants';
-import { getBaselineRatingSummary } from '@/lib/utils/reviews';
+import { hasConfiguredVariants } from '@/lib/utils/variants';
+import { ProductRatingSummary } from '@/lib/utils/reviews';
 import { StarRating } from '@/components/StarRating';
 
 type ProductCardProps = {
   product: Product;
+  ratingSummary?: ProductRatingSummary | null;
 };
 
-export function ProductCard({ product }: ProductCardProps) {
+export function ProductCard({ product, ratingSummary }: ProductCardProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { user, showToast } = useAppAuth();
@@ -43,11 +44,7 @@ export function ProductCard({ product }: ProductCardProps) {
     ? Math.round(((product.mrp! - product.price) / product.mrp!) * 100)
     : 0;
   const remainingStock = Math.max(0, product.stock - inCartQty);
-
-  const ratingSummary = useMemo(
-    () => getBaselineRatingSummary(product.id, product.title),
-    [product.id, product.title]
-  );
+  const requiresVariantSelection = hasConfiguredVariants(product.variants);
 
   const handleToggleWishlist = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -77,6 +74,11 @@ export function ProductCard({ product }: ProductCardProps) {
     e.preventDefault();
     e.stopPropagation();
 
+    if (requiresVariantSelection) {
+      router.push(`/product/${product.id}`);
+      return;
+    }
+
     if (!user) {
       showToast('Please sign in to add items to your cart', { type: 'info' });
       router.push(`/auth/login?redirect=${encodeURIComponent(pathname || '/')}`);
@@ -91,7 +93,6 @@ export function ProductCard({ product }: ProductCardProps) {
       image: imageUrl,
       stock: product.stock,
       categoryName: product.category?.name,
-      variant: getDefaultVariantSelection(product.title, product.category?.name),
     });
 
     if (!res.ok) {
@@ -164,9 +165,11 @@ export function ProductCard({ product }: ProductCardProps) {
             {product.title}
           </h3>
 
-          <div className="mb-2">
-            <StarRating rating={ratingSummary.average} count={ratingSummary.count} />
-          </div>
+          {ratingSummary && ratingSummary.count > 0 && (
+            <div className="mb-2">
+              <StarRating rating={ratingSummary.average} count={ratingSummary.count} />
+            </div>
+          )}
 
           <p className="text-gray-600 text-xs mb-4 line-clamp-2 flex-1">
             {product.description}
@@ -187,11 +190,11 @@ export function ProductCard({ product }: ProductCardProps) {
             <button
               type="button"
               onClick={handleAddToCart}
-              disabled={product.stock === 0 || remainingStock === 0}
+              disabled={product.stock === 0 || (!requiresVariantSelection && remainingStock === 0)}
               className={`w-full px-3 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition ${
                 added
                   ? 'bg-emerald-600 text-white'
-                  : product.stock === 0 || remainingStock === 0
+                  : product.stock === 0 || (!requiresVariantSelection && remainingStock === 0)
                   ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
                   : 'bg-primary-container text-white hover:bg-primary-deep active:scale-[0.99]'
               }`}
@@ -207,6 +210,8 @@ export function ProductCard({ product }: ProductCardProps) {
                   <span>
                     {product.stock <= 0
                       ? 'Out of Stock'
+                      : requiresVariantSelection
+                      ? 'Select Options'
                       : remainingStock === 0
                       ? 'Max Stock in Cart'
                       : 'Add to Cart'}

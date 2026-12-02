@@ -4,6 +4,11 @@ import { bulkCreateProducts } from '@/lib/actions/admin';
 import { getCategories } from '@/lib/actions/products';
 import { getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
 import { createRequestId, logAppEvent } from '@/lib/utils/logger';
+import {
+  ProductVariantOptions,
+  parseVariantListInput,
+  sanitizeVariantOptions,
+} from '@/lib/utils/variants';
 
 export async function POST(req: NextRequest) {
   try {
@@ -65,6 +70,7 @@ export async function POST(req: NextRequest) {
       stock: number;
       category_id: string;
       images: string[];
+      variants?: ProductVariantOptions | null;
     }> = [];
 
     const errors: string[] = [];
@@ -139,6 +145,15 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const colorsRaw = row['variant_colors'] || row['colors'] || '';
+      const sizesRaw = row['variant_sizes'] || row['sizes'] || '';
+      const stylesRaw = row['variant_styles'] || row['styles'] || '';
+      const variants = sanitizeVariantOptions({
+        colors: parseVariantListInput(colorsRaw),
+        sizes: parseVariantListInput(sizesRaw),
+        styles: parseVariantListInput(stylesRaw),
+      });
+
       products.push({
         title,
         description,
@@ -147,6 +162,7 @@ export async function POST(req: NextRequest) {
         stock,
         category_id: categoryId,
         images: [],
+        ...(variants ? { variants } : {}),
       });
     }
 

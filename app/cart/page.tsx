@@ -25,10 +25,9 @@ import {
 } from 'lucide-react';
 import {
   ProductVariantSelection,
-  formatVariantLabel,
-  getDefaultVariantSelection,
-  getProductVariantOptions,
+  hasConfiguredVariants,
   normalizeVariantSelection,
+  sanitizeVariantOptions,
 } from '@/lib/utils/variants';
 import { calculateShippingCost } from '@/lib/utils/shipping';
 
@@ -44,6 +43,7 @@ export default function CartPage() {
     updateVariant,
     applyPromoCode,
     removePromoCode,
+    clearPromoFeedback,
     addItem,
     clearCart,
     getTotal,
@@ -61,7 +61,8 @@ export default function CartPage() {
 
   useEffect(() => {
     setMounted(true);
-  }, []);
+    clearPromoFeedback();
+  }, [clearPromoFeedback]);
 
   const cartIdsKey = useMemo(
     () => Array.from(new Set(items.map((i) => i.id))).join(','),
@@ -177,7 +178,13 @@ export default function CartPage() {
 
   const handlePromoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = applyPromoCode(promoInput);
+    const cleaned = promoInput.trim();
+    if (!cleaned) {
+      clearPromoFeedback();
+      showToast('Enter a promo code to apply a discount', { type: 'info' });
+      return;
+    }
+    const res = applyPromoCode(cleaned);
     if (res.accepted) {
       showToast(res.message, { type: 'success' });
     } else {
@@ -186,6 +193,11 @@ export default function CartPage() {
   };
 
   const handleAddAddon = (addon: Product) => {
+    if (hasConfiguredVariants(addon.variants)) {
+      router.push(`/product/${addon.id}`);
+      return;
+    }
+
     const res = addItem({
       id: addon.id,
       title: addon.title,
@@ -194,7 +206,6 @@ export default function CartPage() {
       image: addon.images?.[0] || '/placeholder-product.svg',
       stock: addon.stock,
       categoryName: addon.category?.name,
-      variant: getDefaultVariantSelection(addon.title, addon.category?.name),
     });
 
     if (!res.ok) {
@@ -224,15 +235,10 @@ export default function CartPage() {
           {items.map((item) => {
             const rowKey = item.cartKey || item.id;
             const hasDiscount = Boolean(item.mrp && item.mrp > item.price);
-            const resolvedVariant = normalizeVariantSelection(
-              item.title,
-              item.categoryName,
-              item.variant
-            );
-            const variantOptions = getProductVariantOptions(
-              item.title,
-              item.categoryName
-            );
+            const variantOptions = sanitizeVariantOptions(item.variantOptions);
+            const resolvedVariant = item.variant
+              ? normalizeVariantSelection(variantOptions, item.variant)
+              : undefined;
             const isEditingVariant = editingVariantKey === rowKey;
             const totalForProduct = getProductQuantity(item.id);
             const remainingForProduct = Math.max(0, item.stock - totalForProduct);
@@ -495,7 +501,12 @@ export default function CartPage() {
                   id="cart-promo-code"
                   type="text"
                   value={promoInput}
-                  onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    setPromoInput(e.target.value.toUpperCase());
+                    if (promoFeedback?.status === 'rejected') {
+                      clearPromoFeedback();
+                    }
+                  }}
                   placeholder="Enter promo code"
                   className="flex-1 px-3 py-2 border border-gray-300 rounded-xl bg-white text-sm text-gray-900 uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
@@ -633,10 +644,7 @@ export default function CartPage() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
               {addons.map((addon) => {
-                const defaultVar = getDefaultVariantSelection(
-                  addon.title,
-                  addon.category?.name
-                );
+                const requiresOptions = hasConfiguredVariants(addon.variants);
                 return (
                   <div
                     key={addon.id}
@@ -655,9 +663,9 @@ export default function CartPage() {
                         <p className="font-semibold text-sm text-gray-900 line-clamp-2 hover:text-indigo-800">
                           {addon.title}
                         </p>
-                        {defaultVar && (
-                          <p className="text-[11px] text-gray-500 mt-0.5">
-                            {formatVariantLabel(defaultVar)}
+                        {requiresOptions && (
+                          <p className="text-[11px] text-indigo-700 font-medium mt-0.5">
+                            Multiple variants available
                           </p>
                         )}
                       </div>
@@ -680,7 +688,7 @@ export default function CartPage() {
                         className="px-3 py-1.5 rounded-lg bg-indigo-900 text-white text-xs font-semibold hover:bg-indigo-800 transition inline-flex items-center gap-1"
                       >
                         <ShoppingCart className="h-3.5 w-3.5" />
-                        Add
+                        {requiresOptions ? 'Options' : 'Add'}
                       </button>
                     </div>
                   </div>

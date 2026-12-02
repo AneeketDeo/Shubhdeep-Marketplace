@@ -8,7 +8,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { CuratedBundle } from '@/lib/utils/bundles';
 import { useCartStore } from '@/lib/store/cart';
 import { useAppAuth } from '@/components/Providers';
-import { getDefaultVariantSelection } from '@/lib/utils/variants';
 
 export function BundleKitsSection({ bundles }: { bundles: CuratedBundle[] }) {
   const router = useRouter();
@@ -36,7 +35,6 @@ export function BundleKitsSection({ bundles }: { bundles: CuratedBundle[] }) {
         image: item.images?.[0] || '/placeholder-product.svg',
         stock: item.stock,
         categoryName: item.category?.name,
-        variant: getDefaultVariantSelection(item.title, item.category?.name),
       });
       if (res.ok) addedCount++;
     }

@@ -1,3 +1,7 @@
+-- Optional configurable product variants JSON column
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS variants jsonb;
+
 -- Storefront customer ratings and reviews table
 CREATE TABLE IF NOT EXISTS public.product_reviews (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

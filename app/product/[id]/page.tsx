@@ -8,7 +8,8 @@ import { WishlistToggleButton } from '@/components/WishlistToggleButton';
 import { ProductReviews } from '@/components/ProductReviews';
 import { ProductCard } from '@/components/ProductCard';
 import { StarRating } from '@/components/StarRating';
-import { getBaselineRatingSummary } from '@/lib/utils/reviews';
+import { summarizeReviews } from '@/lib/utils/reviews';
+import { getAllProductRatingSummaries, getReviewsForProduct } from '@/lib/actions/reviews';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -22,10 +23,14 @@ export default async function ProductDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const relatedProducts = await getRelatedProducts(id, product.category_id);
+  const [relatedProducts, reviews, ratingSummaries] = await Promise.all([
+    getRelatedProducts(id, product.category_id),
+    getReviewsForProduct(id),
+    getAllProductRatingSummaries(),
+  ]);
   const discountPct = getDiscountPercentage(product.price, product.mrp);
   const hasDiscount = discountPct > 0 && product.mrp;
-  const baselineRating = getBaselineRatingSummary(product.id, product.title);
+  const ratingSummary = summarizeReviews(reviews);
 
   return (
     <div className="container mx-auto px-4 py-8">
@@ -94,12 +99,29 @@ export default async function ProductDetailPage({ params }: PageProps) {
               {product.title}
             </h1>
 
-            <div className="mb-4">
-              <StarRating
-                rating={baselineRating.average}
-                count={baselineRating.count}
-                size="md"
-              />
+            <div className="mb-4 flex items-center gap-3 flex-wrap">
+              {ratingSummary.count > 0 ? (
+                <>
+                  <StarRating
+                    rating={ratingSummary.average}
+                    count={ratingSummary.count}
+                    size="md"
+                  />
+                  <a
+                    href="#reviews"
+                    className="text-xs font-semibold text-primary-container hover:underline"
+                  >
+                    Write a Review
+                  </a>
+                </>
+              ) : (
+                <a
+                  href="#reviews"
+                  className="text-xs font-semibold text-primary-container bg-indigo-50 px-3 py-1 rounded-full hover:bg-indigo-100 transition"
+                >
+                  No ratings yet · Be the first to rate &amp; review
+                </a>
+              )}
             </div>
 
             <div className="flex items-baseline gap-3 flex-wrap mb-6">
@@ -172,7 +194,11 @@ export default async function ProductDetailPage({ params }: PageProps) {
       </div>
 
       {/* Customer Ratings & Reviews */}
-      <ProductReviews productId={product.id} productTitle={product.title} />
+      <ProductReviews
+        productId={product.id}
+        productTitle={product.title}
+        initialReviews={reviews}
+      />
 
       {/* Related Products */}
       {relatedProducts.length > 0 && (
@@ -180,7 +206,11 @@ export default async function ProductDetailPage({ params }: PageProps) {
           <h2 className="text-2xl font-bold mb-6">Related Products</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
             {relatedProducts.map((relatedProduct) => (
-              <ProductCard key={relatedProduct.id} product={relatedProduct} />
+              <ProductCard
+                key={relatedProduct.id}
+                product={relatedProduct}
+                ratingSummary={ratingSummaries[relatedProduct.id] || null}
+              />
             ))}
           </div>
         </section>

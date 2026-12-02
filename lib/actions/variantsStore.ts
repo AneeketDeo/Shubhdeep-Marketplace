@@ -1,0 +1,92 @@
+import { createAdminClient } from '@/lib/supabase/admin';
+import { Product } from '@/lib/types/database';
+import { ProductVariantOptions, sanitizeVariantOptions } from '@/lib/utils/variants';
+
+const VARIANTS_SETTINGS_KEY = 'product_variants_map';
+
+function hasAdminEnv(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+  );
+}
+
+export async function getProductVariantsMap(): Promise<
+  Record<string, ProductVariantOptions>
+> {
+  if (!hasAdminEnv()) return {};
+  try {
+    const adminSupabase = createAdminClient();
+    const { data, error } = await adminSupabase
+      .from('settings')
+      .select('value')
+      .eq('key', VARIANTS_SETTINGS_KEY)
+      .single();
+
+    if (error || !data || !data.value || typeof data.value !== 'object') {
+      return {};
+    }
+    return data.value as Record<string, ProductVariantOptions>;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveProductVariantsEntry(
+  productId: string,
+  variants: ProductVariantOptions | null | undefined
+): Promise<void> {
+  if (!hasAdminEnv() || !productId) return;
+  try {
+    const current = await getProductVariantsMap();
+    const sanitized = sanitizeVariantOptions(variants);
+    const next = { ...current };
+    if (sanitized) {
+      next[productId] = sanitized;
+    } else {
+      delete next[productId];
+    }
+    const adminSupabase = createAdminClient();
+    await adminSupabase
+      .from('settings')
+      .upsert({ key: VARIANTS_SETTINGS_KEY, value: next }, { onConflict: 'key' });
+  } catch {
+    // Non-blocking fallback
+  }
+}
+
+export async function saveBulkProductVariants(
+  entries: Array<{ id: string; variants?: ProductVariantOptions | null }>
+): Promise<void> {
+  const valid = entries
+    .map((e) => ({ id: e.id, variants: sanitizeVariantOptions(e.variants) }))
+    .filter((e) => Boolean(e.id && e.variants));
+  if (!hasAdminEnv() || valid.length === 0) return;
+
+  try {
+    const current = await getProductVariantsMap();
+    const next = { ...current };
+    for (const item of valid) {
+      if (item.variants) {
+        next[item.id] = item.variants;
+      }
+    }
+    const adminSupabase = createAdminClient();
+    await adminSupabase
+      .from('settings')
+      .upsert({ key: VARIANTS_SETTINGS_KEY, value: next }, { onConflict: 'key' });
+  } catch {
+    // Non-blocking fallback
+  }
+}
+
+export function attachVariantsToProducts<T extends Product>(
+  products: T[],
+  variantsMap: Record<string, ProductVariantOptions>
+): T[] {
+  return products.map((p) => {
+    const fromRow = sanitizeVariantOptions(p.variants);
+    const fromMap = sanitizeVariantOptions(variantsMap[p.id]);
+    const resolved = fromRow || fromMap || null;
+    return resolved ? { ...p, variants: resolved } : { ...p, variants: null };
+  });
+}

@@ -3,29 +3,33 @@ import { useCartStore } from '@/lib/store/cart';
 import {
   formatVariantLabel,
   getDefaultVariantSelection,
+  getMissingVariantDimensions,
   getProductVariantOptions,
+  sanitizeVariantOptions,
 } from '@/lib/utils/variants';
 
-describe('User Side: Cart Checklist (Conditional Variants, Promo Feedback & Totals)', () => {
+describe('User Side: Cart Checklist (Explicit Variants, Promo Feedback & Totals)', () => {
   beforeEach(() => {
     useCartStore.getState().clearCart();
   });
 
-  it('shows color variants for Handmade Paper / Pens and omits variants when not applicable', () => {
-    const handmadeOpts = getProductVariantOptions('Handmade Paper Sheet', 'Craft Supplies');
+  it('does not add variants by default and applies variants only when configured on the product', () => {
+    // Plain products or products without configured variants must return null / undefined
+    expect(getProductVariantOptions('Handmade Paper Sheet', 'Craft Supplies')).toBeNull();
+    expect(getProductVariantOptions('Gel Ink Pen', 'Pens')).toBeNull();
+    expect(getDefaultVariantSelection()).toBeUndefined();
+
+    // Explicitly configured variants (e.g. via Admin Product Form / API) are honored
+    const handmadeOpts = getProductVariantOptions('Handmade Paper Sheet', 'Craft Supplies', {
+      colors: ['Ivory White', 'Crimson Red', 'Royal Blue'],
+    });
     expect(handmadeOpts?.colors).toContain('Crimson Red');
     expect(handmadeOpts?.sizes).toBeUndefined();
     expect(handmadeOpts?.styles).toBeUndefined();
 
-    const penOpts = getProductVariantOptions('Gel Ink Pen', 'Pens');
-    expect(penOpts?.colors).toContain('Blue Ink');
-
-    const notebookOpts = getProductVariantOptions('Spiral A4 Notebook', 'Notebooks');
-    expect(notebookOpts?.styles).toContain('Single Line Ruled');
-
-    // Non-variant items must return null / undefined so cart hides variant controls
-    expect(getProductVariantOptions('Casio Scientific Calculator', 'Office')).toBeNull();
-    expect(getDefaultVariantSelection('Stainless Steel Stapler', 'Office')).toBeUndefined();
+    expect(
+      getMissingVariantDimensions(handmadeOpts, undefined)
+    ).toEqual(['Color']);
 
     useCartStore.getState().addItem({
       id: 'calc-1',
@@ -35,11 +39,14 @@ describe('User Side: Cart Checklist (Conditional Variants, Promo Feedback & Tota
       stock: 5,
     });
     expect(useCartStore.getState().items[0].variant).toBeUndefined();
+    expect(useCartStore.getState().items[0].variantOptions).toBeNull();
   });
 
-  it('handles separate color rows for Handmade Paper, enforces combined stock, and merges changed variants', () => {
-    const defaultVar = getDefaultVariantSelection('Handmade Paper A4', 'Art Paper');
-    expect(formatVariantLabel(defaultVar)).toBe('Ivory White');
+  it('handles separate color rows for variant-enabled items, enforces combined stock, and merges changed variants', () => {
+    const handmadeOptions = sanitizeVariantOptions({
+      colors: ['Ivory White', 'Crimson Red', 'Royal Blue'],
+    });
+    expect(formatVariantLabel({ color: 'Ivory White' })).toBe('Ivory White');
 
     useCartStore.getState().addItem(
       {
@@ -49,6 +56,7 @@ describe('User Side: Cart Checklist (Conditional Variants, Promo Feedback & Tota
         image: '/placeholder-product.svg',
         stock: 5,
         variant: { color: 'Crimson Red' },
+        variantOptions: handmadeOptions,
       },
       2
     );
@@ -61,6 +69,7 @@ describe('User Side: Cart Checklist (Conditional Variants, Promo Feedback & Tota
         image: '/placeholder-product.svg',
         stock: 5,
         variant: { color: 'Royal Blue' },
+        variantOptions: handmadeOptions,
       },
       2
     );
@@ -77,6 +86,7 @@ describe('User Side: Cart Checklist (Conditional Variants, Promo Feedback & Tota
         image: '/placeholder-product.svg',
         stock: 5,
         variant: { color: 'Ivory White' },
+        variantOptions: handmadeOptions,
       },
       3
     );
@@ -92,7 +102,9 @@ describe('User Side: Cart Checklist (Conditional Variants, Promo Feedback & Tota
     expect(useCartStore.getState().getProductQuantity('paper-1')).toBe(5);
   });
 
-  it('applies valid promo codes and gives immediate accepted/rejected feedback without leaking sample codes', () => {
+  it('applies valid promo codes and clears transient rejected feedback cleanly', () => {
+    expect(useCartStore.getState().promoFeedback).toBeNull();
+
     useCartStore.getState().addItem(
       {
         id: 'pack-1',
@@ -108,6 +120,9 @@ describe('User Side: Cart Checklist (Conditional Variants, Promo Feedback & Tota
     expect(rejected.accepted).toBe(false);
     expect(rejected.message).not.toContain('SHUBH10');
     expect(useCartStore.getState().promoFeedback?.status).toBe('rejected');
+
+    useCartStore.getState().clearPromoFeedback();
+    expect(useCartStore.getState().promoFeedback).toBeNull();
     expect(useCartStore.getState().getFinalTotal()).toBe(600);
 
     const accepted = useCartStore.getState().applyPromoCode('OFFICE15');
@@ -118,6 +133,6 @@ describe('User Side: Cart Checklist (Conditional Variants, Promo Feedback & Tota
 
     useCartStore.getState().removePromoCode();
     expect(useCartStore.getState().promoCode).toBeNull();
-    expect(useCartStore.getState().getFinalTotal()).toBe(600);
+    expect(useCartStore.getState().promoFeedback).toBeNull();
   });
 });

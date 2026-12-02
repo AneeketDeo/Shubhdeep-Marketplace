@@ -9,8 +9,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   ProductVariantSelection,
   formatVariantLabel,
-  getDefaultVariantSelection,
-  getProductVariantOptions,
+  getMissingVariantDimensions,
+  sanitizeVariantOptions,
 } from '@/lib/utils/variants';
 
 type AddToCartButtonProps = {
@@ -29,13 +29,13 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
   );
 
   const variantOptions = useMemo(
-    () => getProductVariantOptions(product.title, product.category?.name),
-    [product.title, product.category?.name]
+    () => sanitizeVariantOptions(product.variants),
+    [product.variants]
   );
 
-  const [variant, setVariant] = useState<ProductVariantSelection | undefined>(() =>
-    getDefaultVariantSelection(product.title, product.category?.name)
-  );
+  // Never pre-select or add a variant by default; require explicit customer selection
+  const [variant, setVariant] = useState<ProductVariantSelection>({});
+  const [variantError, setVariantError] = useState<string>('');
 
   const remainingStock = Math.max(0, product.stock - inCartQty);
   const [quantity, setQuantity] = useState(1);
@@ -47,6 +47,17 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
       router.push(`/auth/login?redirect=${encodeURIComponent(pathname || `/product/${product.id}`)}`);
       return;
     }
+
+    if (variantOptions) {
+      const missing = getMissingVariantDimensions(variantOptions, variant);
+      if (missing.length > 0) {
+        const msg = `Please select ${missing.join(' & ')} before adding to cart`;
+        setVariantError(msg);
+        showToast(msg, { type: 'error' });
+        return;
+      }
+    }
+    setVariantError('');
 
     if (remainingStock <= 0) {
       showToast(`Maximum available stock (${product.stock}) is already in your cart`, {
@@ -64,7 +75,8 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
         image: product.images?.[0] || '/placeholder-product.svg',
         stock: product.stock,
         categoryName: product.category?.name,
-        variant,
+        variant: variantOptions ? variant : undefined,
+        variantOptions,
       },
       quantity
     );
@@ -91,67 +103,84 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
 
   return (
     <div className="space-y-4">
-      {/* Variant Selectors (shown only when product has applicable variations) */}
-      {variantOptions && variant && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-gray-200 rounded-xl p-3">
-          {variantOptions.colors && variantOptions.colors.length > 0 && (
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                Color
-              </label>
-              <select
-                aria-label="Select Color"
-                value={variant.color || variantOptions.colors[0]}
-                onChange={(e) => setVariant((v) => ({ ...(v || {}), color: e.target.value }))}
-                className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
-              >
-                {variantOptions.colors.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+      {/* Variant Selectors (shown ONLY when product explicitly has variants configured) */}
+      {variantOptions && (
+        <div className="space-y-2 bg-slate-50 border border-gray-200 rounded-xl p-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {variantOptions.colors && variantOptions.colors.length > 0 && (
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                  Color
+                </label>
+                <select
+                  aria-label="Select Color"
+                  value={variant.color || ''}
+                  onChange={(e) => {
+                    setVariantError('');
+                    setVariant((v) => ({ ...v, color: e.target.value || undefined }));
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+                >
+                  <option value="">Choose color...</option>
+                  {variantOptions.colors.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-          {variantOptions.sizes && variantOptions.sizes.length > 0 && (
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                Size / Pack
-              </label>
-              <select
-                aria-label="Select Size"
-                value={variant.size || variantOptions.sizes[0]}
-                onChange={(e) => setVariant((v) => ({ ...(v || {}), size: e.target.value }))}
-                className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
-              >
-                {variantOptions.sizes.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+            {variantOptions.sizes && variantOptions.sizes.length > 0 && (
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                  Size / Pack
+                </label>
+                <select
+                  aria-label="Select Size"
+                  value={variant.size || ''}
+                  onChange={(e) => {
+                    setVariantError('');
+                    setVariant((v) => ({ ...v, size: e.target.value || undefined }));
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+                >
+                  <option value="">Choose size / pack...</option>
+                  {variantOptions.sizes.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-          {variantOptions.styles && variantOptions.styles.length > 0 && (
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
-                Style / Type
-              </label>
-              <select
-                aria-label="Select Style"
-                value={variant.style || variantOptions.styles[0]}
-                onChange={(e) => setVariant((v) => ({ ...(v || {}), style: e.target.value }))}
-                className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
-              >
-                {variantOptions.styles.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {variantOptions.styles && variantOptions.styles.length > 0 && (
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                  Style / Type
+                </label>
+                <select
+                  aria-label="Select Style"
+                  value={variant.style || ''}
+                  onChange={(e) => {
+                    setVariantError('');
+                    setVariant((v) => ({ ...v, style: e.target.value || undefined }));
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-lg bg-white text-gray-900"
+                >
+                  <option value="">Choose style...</option>
+                  {variantOptions.styles.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+          {variantError && (
+            <p className="text-xs font-semibold text-red-600">{variantError}</p>
           )}
         </div>
       )}

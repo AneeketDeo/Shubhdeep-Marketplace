@@ -5,6 +5,10 @@ import { createClient } from '@/lib/supabase/server';
 import { Product, Category } from '@/lib/types/database';
 import { fuzzySearchProducts } from '@/lib/utils/fuzzySearch';
 import { logAppEvent } from '@/lib/utils/logger';
+import {
+  attachVariantsToProducts,
+  getProductVariantsMap,
+} from '@/lib/actions/variantsStore';
 
 function hasPublicSupabaseEnv() {
   return Boolean(
@@ -110,7 +114,8 @@ export async function getProducts(filters?: {
     );
   }
 
-  return results;
+  const variantsMap = await getProductVariantsMap();
+  return attachVariantsToProducts(results, variantsMap);
 }
 
 const getCachedSearchCatalog = unstable_cache(
@@ -143,11 +148,15 @@ const getCachedSearchCatalog = unstable_cache(
 
 export async function searchProductsFast(query: string, limit = 8): Promise<Product[]> {
   if (!hasPublicSupabaseEnv()) return [];
-  const catalog = await getCachedSearchCatalog();
+  const [catalog, variantsMap] = await Promise.all([
+    getCachedSearchCatalog(),
+    getProductVariantsMap(),
+  ]);
+  const enriched = attachVariantsToProducts(catalog, variantsMap);
   if (!query.trim()) {
-    return catalog.slice(0, limit);
+    return enriched.slice(0, limit);
   }
-  return fuzzySearchProducts(catalog, query, limit);
+  return fuzzySearchProducts(enriched, query, limit);
 }
 
 export const getProductById = cache(async (id: string): Promise<Product | null> => {
@@ -170,7 +179,9 @@ export const getProductById = cache(async (id: string): Promise<Product | null> 
     return null;
   }
 
-  return data;
+  if (!data) return null;
+  const variantsMap = await getProductVariantsMap();
+  return attachVariantsToProducts([data], variantsMap)[0];
 });
 
 export async function getFeaturedProducts(): Promise<Product[]> {
@@ -192,7 +203,8 @@ export async function getFeaturedProducts(): Promise<Product[]> {
     return [];
   }
 
-  return data || [];
+  const variantsMap = await getProductVariantsMap();
+  return attachVariantsToProducts(data || [], variantsMap);
 }
 
 export async function getRelatedProducts(
@@ -219,7 +231,8 @@ export async function getRelatedProducts(
     return [];
   }
 
-  return data || [];
+  const variantsMap = await getProductVariantsMap();
+  return attachVariantsToProducts(data || [], variantsMap);
 }
 
 export async function getSuggestedAddOns(

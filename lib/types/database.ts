@@ -1,3 +1,5 @@
+import type { ProductVariantOptions } from '@/lib/utils/variants';
+
 export type Category = {
   id: string;
   name: string;
@@ -13,6 +15,7 @@ export type Product = {
   stock: number;
   category_id: string;
   images: string[];
+  variants?: ProductVariantOptions | null;
   created_at: string;
   category?: Category;
 };

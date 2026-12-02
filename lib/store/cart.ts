@@ -2,9 +2,11 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { calculatePlanBillingTotal, validatePromoCode } from '@/lib/utils/billing';
 import {
+  ProductVariantOptions,
   ProductVariantSelection,
   getVariantKey,
   normalizeVariantSelection,
+  sanitizeVariantOptions,
 } from '@/lib/utils/variants';
 
 export type CartItem = {
@@ -18,6 +20,7 @@ export type CartItem = {
   stock: number;
   categoryName?: string;
   variant?: ProductVariantSelection;
+  variantOptions?: ProductVariantOptions | null;
 };
 
 type AddResult = {
@@ -44,6 +47,7 @@ type CartStore = {
   ) => { ok: boolean; reason?: string };
   applyPromoCode: (rawCode: string) => { accepted: boolean; message: string };
   removePromoCode: () => void;
+  clearPromoFeedback: () => void;
   clearCart: () => void;
   getProductQuantity: (productId: string) => number;
   getTotal: () => number;
@@ -73,8 +77,9 @@ export const useCartStore = create<CartStore>()(
           return { ok: false, addedQuantity: 0, reason: 'This item is out of stock' };
         }
         const requested = Math.max(1, Math.floor(quantity));
+        const sanitizedOptions = sanitizeVariantOptions(item.variantOptions);
         const normalizedVariant = item.variant
-          ? normalizeVariantSelection(item.title, item.categoryName, item.variant)
+          ? normalizeVariantSelection(sanitizedOptions, item.variant)
           : undefined;
         const targetCartKey = item.cartKey || getVariantKey(item.id, normalizedVariant);
 
@@ -104,6 +109,7 @@ export const useCartStore = create<CartStore>()(
                     mrp: item.mrp,
                     stock: item.stock,
                     variant: normalizedVariant || i.variant,
+                    variantOptions: sanitizedOptions || i.variantOptions,
                     quantity: i.quantity + toAdd,
                   }
                 : i
@@ -117,6 +123,7 @@ export const useCartStore = create<CartStore>()(
                 ...item,
                 cartKey: targetCartKey,
                 variant: normalizedVariant,
+                variantOptions: sanitizedOptions,
                 quantity: toAdd,
               },
             ],
@@ -171,11 +178,7 @@ export const useCartStore = create<CartStore>()(
         }
 
         const oldKey = target.cartKey || target.id;
-        const normalized = normalizeVariantSelection(
-          target.title,
-          target.categoryName,
-          variant
-        );
+        const normalized = normalizeVariantSelection(target.variantOptions, variant);
         const newKey = getVariantKey(target.id, normalized);
 
         if (newKey === oldKey) {
@@ -244,6 +247,9 @@ export const useCartStore = create<CartStore>()(
       removePromoCode: () => {
         set({ promoCode: null, promoFeedback: null });
       },
+      clearPromoFeedback: () => {
+        set({ promoFeedback: null });
+      },
       clearCart: () => {
         set({ items: [], promoCode: null, promoFeedback: null });
       },
@@ -278,6 +284,20 @@ export const useCartStore = create<CartStore>()(
     }),
     {
       name: 'cart-storage',
+      // Never persist transient error feedback across page reloads
+      partialize: (state) => ({
+        items: state.items,
+        promoCode: state.promoCode,
+      }),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState as Partial<CartStore>) || {};
+        return {
+          ...currentState,
+          items: Array.isArray(persisted.items) ? persisted.items : currentState.items,
+          promoCode: persisted.promoCode ?? null,
+          promoFeedback: null,
+        };
+      },
     }
   )
 );
