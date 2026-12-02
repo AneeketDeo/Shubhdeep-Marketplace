@@ -490,4 +490,128 @@ describe('User Side — Orders, Razorpay Verification & Cancellation', () => {
     expect(largeSecondOrder.error).toBeUndefined();
     expect(insertedOrders[2].total_amount).toBe(600);
   });
+
+  it('preserves first-order free shipping when the user cancels their first order', async () => {
+    mockServerGetUser.mockResolvedValue({
+      data: { user: { id: 'cancel-first-user', email: 'firstcancel@example.com' } },
+    });
+    mockGetCurrentUser.mockResolvedValue({
+      id: 'cancel-first-user',
+      email: 'firstcancel@example.com',
+    });
+
+    const ordersDb: Array<{
+      id: string;
+      user_id: string;
+      status: string;
+      total_amount: number;
+      order_items: Array<{ product_id: string; quantity: number }>;
+    }> = [];
+
+    mockAdminFrom.mockImplementation((table: string) => {
+      if (table === 'products') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [{ id: 'p1', title: 'Notebook', price: 200, stock: 10 }],
+              error: null,
+            }),
+          }),
+        };
+      }
+      if (table === 'addresses') {
+        return {
+          insert: () => ({
+            select: () => ({
+              single: async () => ({ data: { id: 'addr-1' }, error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === 'orders') {
+        return {
+          select: (cols: string) => {
+            // getUserPriorOrderCount query
+            if (cols === 'id') {
+              return {
+                eq: (_col: string, uid: string) => ({
+                  neq: async (_statusCol: string, excludedStatus: string) => ({
+                    count: ordersDb.filter(
+                      (o) => o.user_id === uid && o.status !== excludedStatus
+                    ).length,
+                    error: null,
+                  }),
+                }),
+              };
+            }
+            // cancelOrder single lookup query
+            return {
+              eq: (_col: string, oid: string) => ({
+                single: async () => ({
+                  data: ordersDb.find((o) => o.id === oid) || null,
+                  error: null,
+                }),
+              }),
+            };
+          },
+          insert: (payload: { user_id: string; status: string; total_amount: number }) => {
+            const newOrder = {
+              id: `ord-${ordersDb.length + 1}`,
+              user_id: payload.user_id,
+              status: payload.status,
+              total_amount: payload.total_amount,
+              order_items: [{ product_id: 'p1', quantity: 1 }],
+            };
+            ordersDb.push(newOrder);
+            return {
+              select: () => ({
+                single: async () => ({ data: { id: newOrder.id }, error: null }),
+              }),
+            };
+          },
+          update: (payload: { status: string }) => ({
+            eq: async (_col: string, oid: string) => {
+              const target = ordersDb.find((o) => o.id === oid);
+              if (target) target.status = payload.status;
+              return { error: null };
+            },
+          }),
+        };
+      }
+      if (table === 'order_items') {
+        return { insert: async () => ({ error: null }) };
+      }
+      return {};
+    });
+
+    mockAdminRpc.mockResolvedValue({ error: null });
+
+    const orderPayload = {
+      items: [{ productId: 'p1', quantity: 1, price: 200 }],
+      address: {
+        full_name: 'First Cancel Buyer',
+        phone: '9922914315',
+        address_line: 'Shop 1',
+        city: 'Pune',
+        state: 'MH',
+        pincode: '411041',
+      },
+      paymentMethod: 'cod' as const,
+    };
+
+    // 1. Place first order under Rs 500 -> Free shipping (total = 200)
+    const firstOrder = await createOrder(orderPayload);
+    expect(firstOrder.error).toBeUndefined();
+    expect(ordersDb[0].total_amount).toBe(200);
+
+    // 2. Cancel the first order
+    const cancelRes = await cancelOrder(firstOrder.orderId);
+    expect(cancelRes).toEqual({ success: true });
+    expect(ordersDb[0].status).toBe('cancelled');
+
+    // 3. Place replacement order under Rs 500 -> Still treated as first order -> Free shipping (total = 200)
+    const replacementOrder = await createOrder(orderPayload);
+    expect(replacementOrder.error).toBeUndefined();
+    expect(ordersDb[1].total_amount).toBe(200);
+  });
 });

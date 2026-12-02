@@ -13,7 +13,7 @@ type CancelOrderButtonProps = {
 
 export function CancelOrderButton({ orderId, compact = false }: CancelOrderButtonProps) {
   const router = useRouter();
-  const { showToast } = useAppAuth();
+  const { user, refreshShippingStatus, showToast } = useAppAuth();
   const [loading, setLoading] = useState(false);
 
   const handleCancel = async (e: React.MouseEvent) => {
@@ -32,6 +32,7 @@ export function CancelOrderButton({ orderId, compact = false }: CancelOrderButto
         return;
       }
 
+      refreshShippingStatus(user?.id).catch(() => {});
       showToast('Order cancelled successfully', { type: 'info' });
       router.refresh();
     } catch (err: any) {

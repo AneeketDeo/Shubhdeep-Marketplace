@@ -302,6 +302,14 @@ const CASE_METADATA = {
     steps: 'Evaluate calculateShippingCost and createOrder on 1st order, < Rs 500 2nd order, and >= Rs 500 repeat order',
     expected: 'Rs 0 on 1st order or orders >= Rs 500; Rs 49 below Rs 500 on repeat orders',
   },
+  'preserves first-order free shipping when the user cancels their first order': {
+    side: 'User',
+    module: 'Shipping Rules & Cancellation',
+    type: 'Integration',
+    preconditions: 'Customer places 1st order (Rs 200, free shipping), then cancels it before placing a new order (Rs 200)',
+    steps: 'Call createOrder -> cancelOrder(firstOrderId) -> createOrder with .neq("status", "cancelled") count query',
+    expected: 'Cancelled order is excluded from prior-order count; next order still gets FREE shipping (total Rs 200)',
+  },
   'does not add variants by default and applies variants only when configured on the product': {
     side: 'User',
     module: 'Product Variants',
