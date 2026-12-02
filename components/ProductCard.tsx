@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
 import { useEffect, useState } from 'react';
+import { SafeProductImage } from '@/components/SafeProductImage';
 import { usePathname, useRouter } from 'next/navigation';
 import { Product } from '@/lib/types/database';
 import { useCartStore } from '@/lib/store/cart';
@@ -114,11 +114,9 @@ export function ProductCard({ product, ratingSummary }: ProductCardProps) {
     <Link href={`/product/${product.id}`} className="group block h-full">
       <div className="bg-surface-card border border-gray-200 rounded-2xl overflow-hidden shadow-card hover:shadow-card-hover hover:border-indigo-200 transition-all duration-200 flex flex-col h-full">
         <div className="relative h-52 w-full bg-white border-b border-gray-100 overflow-hidden p-3">
-          <Image
+          <SafeProductImage
             src={imageUrl}
             alt={product.title}
-            fill
-            loading="lazy"
             className="object-contain p-2 group-hover:scale-105 transition-transform duration-300"
             sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
           />

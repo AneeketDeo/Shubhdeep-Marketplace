@@ -5,7 +5,7 @@ import { useCartStore } from '@/lib/store/cart';
 import { useAppAuth } from '@/components/Providers';
 import { Product } from '@/lib/types/database';
 import { PaymentBadges } from '@/components/PaymentBadges';
-import Image from 'next/image';
+import { SafeProductImage } from '@/components/SafeProductImage';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -267,10 +267,9 @@ export default function CartPage() {
                     href={`/product/${item.id}`}
                     className="relative h-24 w-24 bg-slate-50 border border-gray-100 rounded-xl overflow-hidden flex-shrink-0 block"
                   >
-                    <Image
-                      src={item.image || '/placeholder-product.svg'}
+                    <SafeProductImage
+                      src={item.image}
                       alt={item.title}
-                      fill
                       className="object-contain p-1.5"
                     />
                   </Link>
@@ -652,10 +651,9 @@ export default function CartPage() {
                   >
                     <Link href={`/product/${addon.id}`} className="block space-y-2.5">
                       <div className="relative h-36 w-full bg-slate-50 rounded-xl overflow-hidden border border-gray-100">
-                        <Image
-                          src={addon.images?.[0] || '/placeholder-product.svg'}
+                        <SafeProductImage
+                          src={addon.images?.[0]}
                           alt={addon.title}
-                          fill
                           className="object-contain p-2"
                         />
                       </div>

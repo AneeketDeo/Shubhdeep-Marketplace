@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import { SafeProductImage } from '@/components/SafeProductImage';
 import { Heart, ShoppingCart, Trash2, ArrowRight } from 'lucide-react';
 import { useWishlistStore, WishlistItem } from '@/lib/store/wishlist';
 import { useCartStore } from '@/lib/store/cart';
@@ -119,10 +119,9 @@ export default function WishlistPage() {
                   href={`/product/${item.id}`}
                   className="relative h-48 w-full bg-white border-b border-gray-100 block p-3"
                 >
-                  <Image
-                    src={item.image || '/placeholder-product.svg'}
+                  <SafeProductImage
+                    src={item.image}
                     alt={item.title}
-                    fill
                     className="object-contain p-2"
                   />
                   {hasDiscount && (

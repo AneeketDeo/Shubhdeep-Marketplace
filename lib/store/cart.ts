@@ -61,6 +61,26 @@ function matchesItem(item: CartItem, idOrCartKey: string): boolean {
   return (item.cartKey || item.id) === idOrCartKey || item.id === idOrCartKey;
 }
 
+export function partializeCartState(state: CartStore) {
+  return {
+    items: state.items,
+    promoCode: state.promoCode,
+  };
+}
+
+export function mergePersistedCartState(
+  persistedState: unknown,
+  currentState: CartStore
+): CartStore {
+  const persisted = (persistedState as Partial<CartStore>) || {};
+  return {
+    ...currentState,
+    items: Array.isArray(persisted.items) ? persisted.items : currentState.items,
+    promoCode: persisted.promoCode ?? null,
+    promoFeedback: null,
+  };
+}
+
 export const useCartStore = create<CartStore>()(
   persist(
     (set, get) => ({
@@ -285,19 +305,8 @@ export const useCartStore = create<CartStore>()(
     {
       name: 'cart-storage',
       // Never persist transient error feedback across page reloads
-      partialize: (state) => ({
-        items: state.items,
-        promoCode: state.promoCode,
-      }),
-      merge: (persistedState, currentState) => {
-        const persisted = (persistedState as Partial<CartStore>) || {};
-        return {
-          ...currentState,
-          items: Array.isArray(persisted.items) ? persisted.items : currentState.items,
-          promoCode: persisted.promoCode ?? null,
-          promoFeedback: null,
-        };
-      },
+      partialize: partializeCartState,
+      merge: mergePersistedCartState,
     }
   )
 );

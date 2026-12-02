@@ -430,6 +430,46 @@ const CASE_METADATA = {
     steps: 'GET/DELETE /api/admin/logs as buyer then as admin with filter params',
     expected: '401 for non-admin; 200 filtered logs and 365-day retention pruning for admin',
   },
+  'Phase 2-01 (Amara): clears stale rejected promo feedback during cart hydration while preserving items & valid promo code': {
+    side: 'User',
+    module: 'Phase 2: Cart Promo Hygiene',
+    type: 'Unit',
+    preconditions: 'OpenTestAI Phase 2 | Persisted cart storage snapshot containing rejected promoFeedback',
+    steps: 'Invoke Zustand partialize and merge hydration hooks',
+    expected: 'Excludes promoFeedback from storage and resets stale rejected feedback to null',
+  },
+  'Phase 2-02 (Priya / Amara): enforces explicit opt-in variant selection gate and prevents unconfigured defaults': {
+    side: 'User',
+    module: 'Phase 2: Explicit Variants Gate',
+    type: 'Unit',
+    preconditions: 'OpenTestAI Phase 2 | Multi-dimension configured variants vs empty/null variants',
+    steps: 'Evaluate hasConfiguredVariants, getMissingVariantDimensions, normalizeVariantSelection',
+    expected: 'Blocks partial/unconfigured selections and strips invalid variant keys',
+  },
+  'Phase 2-03 (Amara / Priya): enforces Wishlist duplicate-free toggle and blocks out-of-stock Move-to-Cart': {
+    side: 'User',
+    module: 'Phase 2: Wishlist & Move to Cart',
+    type: 'Integration',
+    preconditions: 'OpenTestAI Phase 2 | Wishlist containing stock=0 and stock=3 items',
+    steps: 'Attempt Move-to-Cart on stock=0 then stock=3 item and remove moved ID',
+    expected: 'Blocks stock=0 move; moves in-stock item and updates wishlist accurately',
+  },
+  'Phase 2-04 (Sundar / Yara): computes non-duplicate bundles from in-stock items and exact Rs 500 free shipping edge': {
+    side: 'User',
+    module: 'Phase 2: Bundles & Threshold',
+    type: 'Unit',
+    preconditions: 'OpenTestAI Phase 2 | Mixed catalog with out-of-stock items + Rs 499/500 boundaries',
+    steps: 'Run buildCuratedBundles and calculateShippingCost at 499 and 500',
+    expected: 'No duplicate bundles; excludes out-of-stock; Rs 49 at 499 vs Rs 0 at 500',
+  },
+  'Phase 2-05 (Sharon / Marcus): safely resolves fallback placeholder images for missing or empty product image URLs': {
+    side: 'User',
+    module: 'Phase 2: Safe Product Images',
+    type: 'Unit',
+    preconditions: 'OpenTestAI Phase 2 | Regression fix for live /_next/image HTTP 500 on remote images',
+    steps: 'Call resolveProductImageSrc with undefined, whitespace, and Supabase URLs',
+    expected: 'Returns /placeholder-product.svg on empty inputs and preserves valid remote URLs',
+  },
 };
 
 const userRows = [];
@@ -592,13 +632,13 @@ const openTestAiPhasedRows = [
     Status: 'Automated & Executed',
   },
   {
-    Phase: 'Phase 2 (Next)',
-    'Case ID': 'P2-01..04',
-    'OpenTestAI Tester': 'Amara / Priya / Zara',
+    Phase: 'Phase 2 (Implemented)',
+    'Case ID': 'P2-01..05',
+    'OpenTestAI Tester': 'Amara / Priya / Sundar / Sharon',
     Priority: 'P7-P8',
-    Scenario: 'Cart rehydration strips rejected promo feedback; explicit variant gate; wishlist move-to-cart; bundles & countdown',
-    'Target Route / File': '/cart, /wishlist, /product/[id], /',
-    Status: 'Planned (Phase 2)',
+    Scenario: 'Cart rehydration strips rejected promo feedback; explicit variant gate; wishlist move-to-cart; bundles & SafeProductImage fallback',
+    'Target Route / File': '/cart, /wishlist, /product/[id], / (__tests__/phase2-opentestai-storefront.test.ts)',
+    Status: 'Automated & Executed',
   },
   {
     Phase: 'Phase 3 (Planned)',
@@ -632,10 +672,24 @@ phasedSheet['!cols'] = [
 ];
 XLSX.utils.book_append_sheet(wb, phasedSheet, 'OpenTestAI Phased Plan');
 
-XLSX.writeFile(wb, EXCEL_OUTPUT_PATH);
+let writtenPath = EXCEL_OUTPUT_PATH;
+try {
+  XLSX.writeFile(wb, EXCEL_OUTPUT_PATH);
+} catch (err) {
+  if (err && err.code === 'EBUSY') {
+    const fallbackPath = path.join(DOCS_DIR, 'Shubhdeep-Marketplace-Test-Cases-latest.xlsx');
+    XLSX.writeFile(wb, fallbackPath);
+    writtenPath = fallbackPath;
+    console.warn(
+      `Warning: ${EXCEL_OUTPUT_PATH} is currently open/locked (EBUSY). Saved updated report to ${fallbackPath}. Close Excel and re-run npm run test:report to overwrite the main workbook.`
+    );
+  } else {
+    throw err;
+  }
+}
 fs.rmSync(JSON_REPORT_PATH, { force: true });
 
-console.log(`Updated test case Excel sheet: ${EXCEL_OUTPUT_PATH}`);
+console.log(`Updated test case Excel sheet: ${writtenPath}`);
 console.log(`Summary: ${passedTests}/${totalTests} passed (${userRows.length} User rows, ${adminRows.length} Admin rows).`);
 
 process.exit(vitestExitCode);

@@ -1,8 +1,8 @@
 import { getProductById, getRelatedProducts, getDiscountPercentage } from '@/lib/actions/products';
 import { notFound } from 'next/navigation';
-import Image from 'next/image';
 import Link from 'next/link';
 import { ShieldCheck, Truck, RotateCcw } from 'lucide-react';
+import { SafeProductImage } from '@/components/SafeProductImage';
 import { AddToCartButton } from '@/components/AddToCartButton';
 import { WishlistToggleButton } from '@/components/WishlistToggleButton';
 import { ProductReviews } from '@/components/ProductReviews';
@@ -54,10 +54,9 @@ export default async function ProductDetailPage({ params }: PageProps) {
         {/* Product Images */}
         <div className="space-y-4">
           <div className="relative h-96 w-full bg-slate-50 border border-gray-100 rounded-2xl overflow-hidden">
-            <Image
-              src={product.images?.[0] || '/placeholder-product.svg'}
+            <SafeProductImage
+              src={product.images?.[0]}
               alt={product.title}
-              fill
               className="object-contain p-4"
               priority
             />
@@ -74,11 +73,9 @@ export default async function ProductDetailPage({ params }: PageProps) {
                   key={idx}
                   className="relative h-24 w-full bg-slate-50 rounded-xl overflow-hidden border border-gray-200"
                 >
-                  <Image
+                  <SafeProductImage
                     src={image}
                     alt={`${product.title} ${idx + 2}`}
-                    fill
-                    loading="lazy"
                     className="object-contain p-1.5"
                   />
                 </div>
