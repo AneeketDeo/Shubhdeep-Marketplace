@@ -32,6 +32,9 @@ export default function SecurityPage() {
           A clear declaration of the safeguards we use to keep your shopping account,
           delivery details, and payments safe.
         </p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Last updated: <strong>December 2, 2026</strong> | Version 1.1
+        </p>
       </div>
 
       {/* 1. Standards & Compliance */}

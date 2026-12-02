@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useAppAuth } from '@/components/Providers';
 import Link from 'next/link';
+import { sanitizeRedirectPath } from '@/lib/utils/authRedirect';
 
 const signupSchema = z
   .object({
@@ -26,8 +27,7 @@ function SignupForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get('redirect');
-  const safeRedirect =
-    redirectParam && redirectParam.startsWith('/') ? redirectParam : '/';
+  const safeRedirect = sanitizeRedirectPath(redirectParam);
 
   const { refreshUser, showToast } = useAppAuth();
   const [error, setError] = useState('');

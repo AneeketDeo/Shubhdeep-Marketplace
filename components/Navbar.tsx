@@ -307,6 +307,11 @@ export function Navbar() {
 
             <Link
               href="/cart"
+              aria-label={
+                mounted && itemCount > 0
+                  ? `Shopping cart with ${itemCount} item${itemCount === 1 ? '' : 's'}`
+                  : 'Shopping cart'
+              }
               className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-100 hover:border-indigo-300 dark:hover:border-slate-600 hover:text-indigo-700 transition bg-white dark:bg-slate-800"
             >
               <ShoppingCart className="h-4 w-4" />
