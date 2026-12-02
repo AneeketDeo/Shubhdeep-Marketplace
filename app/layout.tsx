@@ -4,6 +4,7 @@ import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Providers } from "@/components/Providers";
+import { getCategories } from "@/lib/actions/products";
 
 export const metadata: Metadata = {
   title: "Shubhdeep Marketplace | Quality Stationery & Academic Store",
@@ -29,11 +30,13 @@ const themeInitScript = `
 })();
 `;
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const categories = await getCategories().catch(() => []);
+
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -42,7 +45,7 @@ export default function RootLayout({
       <body className="min-h-screen flex flex-col antialiased">
         <Providers>
           <AnnouncementBanner />
-          <Navbar />
+          <Navbar categories={categories} />
           <main className="flex-grow">{children}</main>
           <Footer />
         </Providers>
