@@ -59,7 +59,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
               })}
             </p>
           </div>
-          <div className="text-right space-y-2">
+          <div className="text-left sm:text-right space-y-2">
             <span
               className={`inline-block px-4 py-1.5 rounded-full text-xs font-semibold ${getStatusColor(
                 order.status
@@ -70,7 +70,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
             <p className="text-sm text-gray-700">
               Payment: {order.payment_status.toUpperCase()}
             </p>
-            <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <div className="flex flex-wrap justify-start sm:justify-end gap-2 pt-1">
               <PayOnlineButton order={order} />
               <DownloadInvoiceButton order={order} />
               {order.status === 'pending' && <CancelOrderButton orderId={order.id} />}
@@ -98,14 +98,14 @@ export default async function OrderDetailPage({ params }: PageProps) {
                           className="object-contain p-1"
                         />
                       </div>
-                      <div className="flex-grow">
-                        <h3 className="font-semibold text-gray-900">{item.product.title}</h3>
+                      <div className="flex-grow min-w-0">
+                        <h3 className="font-semibold text-gray-900 truncate sm:whitespace-normal">{item.product.title}</h3>
                         <p className="text-gray-700 text-sm">
                           Quantity: {item.quantity} × ₹{item.price.toFixed(2)}
                         </p>
                       </div>
-                      <div className="text-right">
-                        <p className="font-bold text-gray-900">
+                      <div className="text-right shrink-0">
+                        <p className="font-bold text-gray-900 tabular-nums">
                           ₹{(item.price * item.quantity).toFixed(2)}
                         </p>
                       </div>

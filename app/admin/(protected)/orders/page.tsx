@@ -7,9 +7,9 @@ export default async function AdminOrdersPage() {
   const orders = await getAllOrders();
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 md:p-8">
       <div className="mb-6">
-        <h1 className="text-3xl font-bold">Orders</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold">Orders</h1>
         <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
           Manage customer orders, shipping status, and cancellations.
         </p>

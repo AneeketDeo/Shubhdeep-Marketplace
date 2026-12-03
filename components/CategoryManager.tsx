@@ -75,7 +75,7 @@ export function CategoryManager({ categories }: CategoryManagerProps) {
     <div className="space-y-6 max-w-2xl">
       <form
         onSubmit={handleCreate}
-        className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-5 flex gap-3 shadow-sm"
+        className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row gap-3 shadow-sm"
       >
         <input
           type="text"
@@ -88,7 +88,7 @@ export function CategoryManager({ categories }: CategoryManagerProps) {
         <button
           type="submit"
           disabled={loading || !newName.trim()}
-          className="bg-indigo-900 text-white px-5 py-2.5 rounded-xl font-semibold hover:bg-indigo-800 disabled:bg-gray-400 inline-flex items-center gap-2 transition"
+          className="bg-indigo-900 text-white px-5 py-2.5 rounded-xl font-semibold hover:bg-indigo-800 disabled:bg-gray-400 inline-flex items-center justify-center gap-2 transition shrink-0"
         >
           <Plus className="h-4 w-4" />
           Add Category
@@ -96,7 +96,8 @@ export function CategoryManager({ categories }: CategoryManagerProps) {
       </form>
 
       <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
-        <table className="w-full">
+        <div className="overflow-x-auto">
+          <table className="w-full">
           <thead className="bg-gray-50">
             <tr>
               <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
@@ -182,7 +183,8 @@ export function CategoryManager({ categories }: CategoryManagerProps) {
               ))
             )}
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
     </div>
   );

@@ -52,7 +52,8 @@ export function AdminOrdersList({ orders }: AdminOrdersListProps) {
       </div>
 
       <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
-        <table className="w-full">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[780px]">
           <thead className="bg-gray-50">
             <tr>
               <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
@@ -169,7 +170,8 @@ export function AdminOrdersList({ orders }: AdminOrdersListProps) {
               })
             )}
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
     </div>
   );

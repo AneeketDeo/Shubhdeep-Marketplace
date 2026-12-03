@@ -274,7 +274,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-900 shadow-xl flex items-center gap-3"
+          className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:bottom-5 z-50 sm:w-full sm:max-w-sm rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-900 shadow-xl flex items-center gap-3"
         >
           {toast.type === 'error' ? (
             <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0" />

@@ -262,123 +262,127 @@ export default function CartPage() {
                 key={rowKey}
                 className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-3"
               >
-                <div className="flex flex-wrap sm:flex-nowrap items-start gap-4">
-                  <Link
-                    href={`/product/${item.id}`}
-                    className="relative h-24 w-24 bg-slate-50 border border-gray-100 rounded-xl overflow-hidden flex-shrink-0 block"
-                  >
-                    <SafeProductImage
-                      src={item.image}
-                      alt={item.title}
-                      className="object-contain p-1.5"
-                    />
-                  </Link>
-
-                  <div className="flex-grow min-w-0 space-y-1.5">
+                <div className="flex flex-col sm:flex-row sm:items-start gap-4">
+                  <div className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
                     <Link
                       href={`/product/${item.id}`}
-                      className="font-semibold text-lg text-gray-900 hover:text-indigo-800 block truncate"
+                      className="relative h-20 w-20 sm:h-24 sm:w-24 bg-slate-50 border border-gray-100 rounded-xl overflow-hidden flex-shrink-0 block"
                     >
-                      {item.title}
+                      <SafeProductImage
+                        src={item.image}
+                        alt={item.title}
+                        className="object-contain p-1.5"
+                      />
                     </Link>
 
-                    {/* Show item variations ONLY when applicable to this product */}
-                    {variantOptions && resolvedVariant && (
-                      <div
-                        className="flex flex-wrap items-center gap-1.5 text-xs"
-                        aria-label="Selected item variations"
+                    <div className="flex-grow min-w-0 space-y-1.5">
+                      <Link
+                        href={`/product/${item.id}`}
+                        className="font-semibold text-base sm:text-lg text-gray-900 hover:text-indigo-800 block truncate"
                       >
-                        {variantOptions.colors && resolvedVariant.color && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
-                            Color: <strong>{resolvedVariant.color}</strong>
-                          </span>
-                        )}
-                        {variantOptions.sizes && resolvedVariant.size && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
-                            Size: <strong>{resolvedVariant.size}</strong>
-                          </span>
-                        )}
-                        {variantOptions.styles && resolvedVariant.style && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
-                            Style: <strong>{resolvedVariant.style}</strong>
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditingVariantKey(isEditingVariant ? null : rowKey)
-                          }
-                          className="inline-flex items-center gap-1 text-indigo-700 hover:underline font-semibold ml-1"
-                        >
-                          <Edit3 className="h-3 w-3" />
-                          {isEditingVariant ? 'Done' : 'Change Variant'}
-                        </button>
-                      </div>
-                    )}
+                        {item.title}
+                      </Link>
 
-                    <div className="flex items-baseline gap-2">
-                      <p className="text-indigo-900 font-bold">₹{item.price.toFixed(2)}</p>
-                      {hasDiscount && (
-                        <span className="text-xs text-gray-400 line-through">
-                          ₹{item.mrp!.toFixed(2)}
-                        </span>
+                      {/* Show item variations ONLY when applicable to this product */}
+                      {variantOptions && resolvedVariant && (
+                        <div
+                          className="flex flex-wrap items-center gap-1.5 text-xs"
+                          aria-label="Selected item variations"
+                        >
+                          {variantOptions.colors && resolvedVariant.color && (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
+                              Color: <strong>{resolvedVariant.color}</strong>
+                            </span>
+                          )}
+                          {variantOptions.sizes && resolvedVariant.size && (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
+                              Size: <strong>{resolvedVariant.size}</strong>
+                            </span>
+                          )}
+                          {variantOptions.styles && resolvedVariant.style && (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-gray-800 font-medium">
+                              Style: <strong>{resolvedVariant.style}</strong>
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingVariantKey(isEditingVariant ? null : rowKey)
+                            }
+                            className="inline-flex items-center gap-1 text-indigo-700 hover:underline font-semibold ml-1"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            {isEditingVariant ? 'Done' : 'Change Variant'}
+                          </button>
+                        </div>
                       )}
-                      <span className="text-xs text-gray-500">
-                        ({item.stock} available in stock)
-                      </span>
+
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <p className="text-indigo-900 font-bold">₹{item.price.toFixed(2)}</p>
+                        {hasDiscount && (
+                          <span className="text-xs text-gray-400 line-through">
+                            ₹{item.mrp!.toFixed(2)}
+                          </span>
+                        )}
+                        <span className="text-xs text-gray-500">
+                          ({item.stock} available in stock)
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      aria-label="Decrease quantity"
-                      onClick={() => {
-                        updateQuantity(rowKey, item.quantity - 1);
-                        router.refresh();
-                      }}
-                      className="p-1.5 border border-gray-200 hover:bg-gray-100 rounded-lg text-gray-900"
-                    >
-                      <Minus className="h-4 w-4" />
-                    </button>
-                    <span className="w-10 text-center font-medium text-gray-900">
-                      {item.quantity}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Increase quantity"
-                      onClick={() => {
-                        if (remainingForProduct <= 0) {
-                          showToast(`Only ${item.stock} available in stock`, { type: 'error' });
-                          return;
-                        }
-                        updateQuantity(rowKey, item.quantity + 1);
-                        router.refresh();
-                      }}
-                      disabled={remainingForProduct <= 0}
-                      className="p-1.5 border border-gray-200 hover:bg-gray-100 rounded-lg disabled:opacity-50 text-gray-900"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  </div>
+                  <div className="flex items-center justify-between sm:justify-end gap-4 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-100 shrink-0">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Decrease quantity"
+                        onClick={() => {
+                          updateQuantity(rowKey, item.quantity - 1);
+                          router.refresh();
+                        }}
+                        className="h-9 w-9 flex items-center justify-center border border-gray-200 hover:bg-gray-100 rounded-lg text-gray-900"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <span className="w-8 text-center font-medium text-gray-900 tabular-nums">
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Increase quantity"
+                        onClick={() => {
+                          if (remainingForProduct <= 0) {
+                            showToast(`Only ${item.stock} available in stock`, { type: 'error' });
+                            return;
+                          }
+                          updateQuantity(rowKey, item.quantity + 1);
+                          router.refresh();
+                        }}
+                        disabled={remainingForProduct <= 0}
+                        className="h-9 w-9 flex items-center justify-center border border-gray-200 hover:bg-gray-100 rounded-lg disabled:opacity-50 text-gray-900"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
 
-                  <div className="text-right ml-auto">
-                    <p className="font-bold mb-2 text-gray-900">
-                      ₹{(item.price * item.quantity).toFixed(2)}
-                    </p>
-                    <button
-                      type="button"
-                      aria-label="Remove item"
-                      onClick={() => {
-                        removeItem(rowKey);
-                        showToast(`Removed "${item.title}"`, { type: 'info' });
-                        router.refresh();
-                      }}
-                      className="text-red-600 hover:text-red-700 inline-flex items-center gap-1 text-xs font-medium"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      <span>Remove</span>
-                    </button>
+                    <div className="text-right">
+                      <p className="font-bold mb-1 text-gray-900 tabular-nums">
+                        ₹{(item.price * item.quantity).toFixed(2)}
+                      </p>
+                      <button
+                        type="button"
+                        aria-label="Remove item"
+                        onClick={() => {
+                          removeItem(rowKey);
+                          showToast(`Removed "${item.title}"`, { type: 'info' });
+                          router.refresh();
+                        }}
+                        className="text-red-600 hover:text-red-700 inline-flex items-center gap-1 text-xs font-medium py-1"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -483,7 +487,7 @@ export default function CartPage() {
 
         {/* Order Summary + Promo Code + Checkout + Accepted Payment Methods */}
         <div className="lg:col-span-1">
-          <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 sticky top-24 shadow-sm space-y-5">
+          <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-6 lg:sticky lg:top-24 shadow-sm space-y-5">
             <h2 className="text-xl font-bold text-gray-900">Order Summary</h2>
 
             {/* Promo / Discount Code */}

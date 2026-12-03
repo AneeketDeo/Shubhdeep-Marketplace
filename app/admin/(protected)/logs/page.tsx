@@ -9,7 +9,7 @@ export default async function AdminLogsPage() {
   });
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 md:p-8">
       <AdminLogsClient
         initialLogs={logs}
         initialSource={source}

@@ -50,8 +50,8 @@ export default function AdminSettingsPage() {
   };
 
   return (
-    <div className="p-8">
-      <h1 className="text-3xl font-bold mb-6">Settings</h1>
+    <div className="p-4 sm:p-6 md:p-8">
+      <h1 className="text-2xl sm:text-3xl font-bold mb-6">Settings</h1>
       <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 max-w-lg shadow-sm">
         <div className="flex items-center justify-between gap-4">
           <div>

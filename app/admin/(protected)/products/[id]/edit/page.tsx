@@ -19,8 +19,8 @@ export default async function EditProductPage({ params }: PageProps) {
   }
 
   return (
-    <div className="p-8">
-      <h1 className="text-3xl font-bold mb-6">Edit Product</h1>
+    <div className="p-4 sm:p-6 md:p-8">
+      <h1 className="text-2xl sm:text-3xl font-bold mb-6">Edit Product</h1>
       <ProductForm product={product} categories={categories} />
     </div>
   );

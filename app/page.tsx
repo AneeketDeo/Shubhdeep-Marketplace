@@ -58,18 +58,18 @@ export default async function Home() {
     <div className="min-h-screen">
       {/* 1. Editorial Parchment Hero (Academic Parchment Stitch Revamp) */}
       <section className="bg-surface-warm text-gray-900 border-b border-amber-200/80">
-        <div className="container mx-auto px-4 py-12 md:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-7 space-y-6">
-            <div className="inline-flex items-center gap-2 rounded-full bg-amber-tint border border-amber-300 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-amber-ink">
-              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+        <div className="container mx-auto px-4 py-8 sm:py-12 md:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          <div className="lg:col-span-7 space-y-5 sm:space-y-6">
+            <div className="inline-flex items-center gap-2 rounded-full bg-amber-tint border border-amber-300 px-3 py-1.5 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-amber-ink">
+              <Sparkles className="h-3.5 w-3.5 text-amber-600 shrink-0" />
               <span>Shubhdeep Enterprises | Trusted Academic &amp; Stationery Store</span>
             </div>
 
-            <h1 className="text-4xl md:text-5xl font-extrabold leading-tight tracking-[-0.025em] text-navy-ink">
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold leading-tight tracking-[-0.025em] text-navy-ink">
               Quality Stationery for Every Study Desk.
             </h1>
 
-            <p className="text-gray-700 text-base md:text-lg max-w-2xl leading-relaxed">
+            <p className="text-gray-700 text-sm sm:text-base md:text-lg max-w-2xl leading-relaxed">
               Shop genuine notebooks, archival papers, fine writing instruments, art supplies,
               and bundled school kits with transparent MRP discounts. Enjoy{' '}
               <strong className="text-navy-ink">Free Shipping on your first order</strong> and on
@@ -86,7 +86,7 @@ export default async function Home() {
                   <Link
                     key={cat.id}
                     href={`/category/${cat.id}`}
-                    className="px-3 py-1 rounded-full bg-white border border-gray-200 hover:border-indigo-300 text-xs font-semibold text-navy-ink hover:text-primary-container transition shadow-sm"
+                    className="px-3 py-1.5 rounded-full bg-white border border-gray-200 hover:border-indigo-300 text-xs font-semibold text-navy-ink hover:text-primary-container transition shadow-sm"
                   >
                     {cat.name}
                   </Link>
@@ -94,37 +94,37 @@ export default async function Home() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-4 pt-1">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 sm:gap-4 pt-1">
               <Link
                 href="/category/all"
-                className="inline-flex items-center gap-2 bg-primary-container text-white px-6 py-3.5 rounded-xl font-semibold hover:bg-primary-deep active:scale-[0.99] transition shadow-md"
+                className="inline-flex items-center justify-center gap-2 bg-primary-container text-white px-6 py-3.5 rounded-xl font-semibold hover:bg-primary-deep active:scale-[0.99] transition shadow-md"
               >
                 <span>Explore Full Catalog</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <a
                 href="#bundles"
-                className="inline-flex items-center gap-2 bg-white text-primary-container border border-indigo-200 px-6 py-3.5 rounded-xl font-semibold hover:bg-indigo-50 transition"
+                className="inline-flex items-center justify-center gap-2 bg-white text-primary-container border border-indigo-200 px-6 py-3.5 rounded-xl font-semibold hover:bg-indigo-50 transition"
               >
                 <span>Browse Value Kits</span>
               </a>
             </div>
 
             {/* Trust Micro-Badges */}
-            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-amber-200/80 max-w-lg text-xs">
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-4 border-t border-amber-200/80 max-w-lg text-[11px] sm:text-xs">
               <div>
                 {totalRealReviews > 0 ? (
                   <>
-                    <p className="font-extrabold text-base text-navy-ink flex items-center gap-1">
-                      <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
+                    <p className="font-extrabold text-sm sm:text-base text-navy-ink flex items-center gap-1">
+                      <Star className="h-4 w-4 fill-amber-400 text-amber-500 shrink-0" />
                       {overallAvgRating.toFixed(1)} / 5
                     </p>
                     <p className="text-gray-600">{totalRealReviews} customer review{totalRealReviews === 1 ? '' : 's'}</p>
                   </>
                 ) : (
                   <>
-                    <p className="font-extrabold text-base text-navy-ink flex items-center gap-1">
-                      <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                    <p className="font-extrabold text-sm sm:text-base text-navy-ink flex items-center gap-1">
+                      <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
                       Genuine Stock
                     </p>
                     <p className="text-gray-600">Direct curated brands</p>
@@ -132,11 +132,11 @@ export default async function Home() {
                 )}
               </div>
               <div>
-                <p className="font-extrabold text-base text-navy-ink">Free Delivery</p>
+                <p className="font-extrabold text-sm sm:text-base text-navy-ink">Free Delivery</p>
                 <p className="text-gray-600">1st order &amp; ₹500+</p>
               </div>
               <div>
-                <p className="font-extrabold text-base text-navy-ink">7-Day Policy</p>
+                <p className="font-extrabold text-sm sm:text-base text-navy-ink">7-Day Policy</p>
                 <Link href="/refund-policy" className="text-primary-container hover:underline">
                   Easy Replacement
                 </Link>
@@ -169,20 +169,20 @@ export default async function Home() {
 
       {/* 2. Flash Deals + Offer Closes In Countdown */}
       {flashDeals.length > 0 && (
-        <section className="container mx-auto px-4 py-14">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+        <section className="container mx-auto px-4 py-10 sm:py-14">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 sm:mb-8">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
                 Limited Time Markdown
               </span>
-              <h2 className="text-3xl font-bold tracking-tight mt-1">
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight mt-1">
                 Today&apos;s Stationery &amp; Study Deals
               </h2>
             </div>
             <OfferCountdown />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
             {flashDeals.map((product) => (
               <ProductCard
                 key={product.id}
@@ -196,13 +196,13 @@ export default async function Home() {
 
       {/* 3. Categories Showcase */}
       {categories.length > 0 && (
-        <section className="container mx-auto px-4 pb-14">
-          <div className="flex items-end justify-between mb-7 gap-4">
+        <section className="container mx-auto px-4 pb-10 sm:pb-14">
+          <div className="flex flex-wrap items-end justify-between mb-6 sm:mb-7 gap-3">
             <div>
               <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400">
                 Browse Departments
               </span>
-              <h2 className="text-3xl font-bold mt-1">Shop by Category</h2>
+              <h2 className="text-2xl sm:text-3xl font-bold mt-1">Shop by Category</h2>
             </div>
             <Link
               href="/category/all"
@@ -211,12 +211,12 @@ export default async function Home() {
               View All Categories &rarr;
             </Link>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
             {categories.map((category) => (
               <Link
                 key={category.id}
                 href={`/category/${category.id}`}
-                className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-5 hover:shadow-card-hover hover:border-indigo-300 transition-all text-center group shadow-card"
+                className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 hover:shadow-card-hover hover:border-indigo-300 transition-all text-center group shadow-card"
               >
                 <div className="w-11 h-11 mx-auto mb-3 rounded-xl bg-indigo-50 text-primary-container flex items-center justify-center group-hover:bg-primary-container group-hover:text-white transition">
                   <BookOpen className="h-5 w-5" />
@@ -235,13 +235,13 @@ export default async function Home() {
       <BundleKitsSection bundles={curatedBundles} />
 
       {/* 5. Featured Products Grid */}
-      <section className="container mx-auto px-4 py-12">
-        <div className="flex items-end justify-between mb-8 gap-4">
+      <section className="container mx-auto px-4 py-10 sm:py-12">
+        <div className="flex flex-wrap items-end justify-between mb-6 sm:mb-8 gap-3">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400">
               Hand-Picked Collection
             </span>
-            <h2 className="text-3xl font-bold mt-1">Best Sellers &amp; Essentials</h2>
+            <h2 className="text-2xl sm:text-3xl font-bold mt-1">Best Sellers &amp; Essentials</h2>
           </div>
           <Link
             href="/category/all"
@@ -252,7 +252,7 @@ export default async function Home() {
         </div>
 
         {featuredProducts.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
             {featuredProducts.map((product) => (
               <ProductCard
                 key={product.id}

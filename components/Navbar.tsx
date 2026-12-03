@@ -208,8 +208,8 @@ export function Navbar({ categories = [] }: NavbarProps) {
       <div className="container mx-auto px-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 py-3 md:py-3.5">
           {/* Brand Logo */}
-          <Link href="/" className="flex items-center gap-2.5 group shrink-0">
-            <div className="relative h-11 w-11 rounded-xl overflow-hidden border border-indigo-200 dark:border-slate-700 bg-black flex-shrink-0 shadow-sm">
+          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 group shrink-0">
+            <div className="relative h-9 w-9 sm:h-11 sm:w-11 rounded-xl overflow-hidden border border-indigo-200 dark:border-slate-700 bg-black flex-shrink-0 shadow-sm">
               <Image
                 src="/logo.jpg"
                 alt="Shubhdeep Marketplace logo"
@@ -219,10 +219,10 @@ export function Navbar({ categories = [] }: NavbarProps) {
               />
             </div>
             <div className="leading-tight">
-              <span className="text-lg md:text-xl font-extrabold tracking-tight text-primary-deep dark:text-white group-hover:text-primary-container dark:group-hover:text-amber-300 transition block">
+              <span className="text-base sm:text-lg md:text-xl font-extrabold tracking-tight text-primary-deep dark:text-white group-hover:text-primary-container dark:group-hover:text-amber-300 transition block">
                 Shubhdeep
               </span>
-              <span className="block text-[10px] font-semibold uppercase tracking-wider text-amber-ink dark:text-amber-400">
+              <span className="block text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-amber-ink dark:text-amber-400">
                 Academic &amp; Stationery
               </span>
             </div>
