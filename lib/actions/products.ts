@@ -9,6 +9,20 @@ import {
   attachVariantsToProducts,
   getProductVariantsMap,
 } from '@/lib/actions/variantsStore';
+import {
+  attachCatalogMetadataToProducts,
+  getCatalogMetadataMap,
+} from '@/lib/actions/catalogMetaStore';
+
+async function enrichProducts(products: Product[]): Promise<Product[]> {
+  if (products.length === 0) return [];
+  const [variantsMap, metaMap] = await Promise.all([
+    getProductVariantsMap(),
+    getCatalogMetadataMap(),
+  ]);
+  const withVariants = attachVariantsToProducts(products, variantsMap);
+  return attachCatalogMetadataToProducts(withVariants, metaMap);
+}
 
 function hasPublicSupabaseEnv() {
   return Boolean(
@@ -47,6 +61,7 @@ export type ProductSortBy = 'newest' | 'price_asc' | 'price_desc' | 'discount_de
 
 export async function getProducts(filters?: {
   categoryId?: string;
+  subcategory?: string;
   search?: string;
   sortBy?: ProductSortBy;
   minPrice?: number;
@@ -97,7 +112,14 @@ export async function getProducts(filters?: {
     return [];
   }
 
-  let results = data || [];
+  let results = await enrichProducts(data || []);
+
+  if (filters?.subcategory && filters.subcategory.trim()) {
+    const subKey = filters.subcategory.trim().toLowerCase();
+    results = results.filter(
+      (p) => (p.subcategory || '').trim().toLowerCase() === subKey
+    );
+  }
 
   if (filters?.search && filters.search.trim()) {
     results = fuzzySearchProducts(results, filters.search);
@@ -114,8 +136,7 @@ export async function getProducts(filters?: {
     );
   }
 
-  const variantsMap = await getProductVariantsMap();
-  return attachVariantsToProducts(results, variantsMap);
+  return results;
 }
 
 const getCachedSearchCatalog = unstable_cache(
@@ -148,11 +169,8 @@ const getCachedSearchCatalog = unstable_cache(
 
 export async function searchProductsFast(query: string, limit = 8): Promise<Product[]> {
   if (!hasPublicSupabaseEnv()) return [];
-  const [catalog, variantsMap] = await Promise.all([
-    getCachedSearchCatalog(),
-    getProductVariantsMap(),
-  ]);
-  const enriched = attachVariantsToProducts(catalog, variantsMap);
+  const catalog = await getCachedSearchCatalog();
+  const enriched = await enrichProducts(catalog);
   if (!query.trim()) {
     return enriched.slice(0, limit);
   }
@@ -180,8 +198,8 @@ export const getProductById = cache(async (id: string): Promise<Product | null> 
   }
 
   if (!data) return null;
-  const variantsMap = await getProductVariantsMap();
-  return attachVariantsToProducts([data], variantsMap)[0];
+  const enriched = await enrichProducts([data]);
+  return enriched[0] || null;
 });
 
 export async function getFeaturedProducts(): Promise<Product[]> {
@@ -203,8 +221,7 @@ export async function getFeaturedProducts(): Promise<Product[]> {
     return [];
   }
 
-  const variantsMap = await getProductVariantsMap();
-  return attachVariantsToProducts(data || [], variantsMap);
+  return enrichProducts(data || []);
 }
 
 export async function getRelatedProducts(
@@ -231,8 +248,7 @@ export async function getRelatedProducts(
     return [];
   }
 
-  const variantsMap = await getProductVariantsMap();
-  return attachVariantsToProducts(data || [], variantsMap);
+  return enrichProducts(data || []);
 }
 
 export async function getSuggestedAddOns(

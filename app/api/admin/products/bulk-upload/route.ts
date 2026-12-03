@@ -9,6 +9,10 @@ import {
   parseVariantListInput,
   sanitizeVariantOptions,
 } from '@/lib/utils/variants';
+import {
+  ProductCatalogMetadata,
+  sanitizeCatalogMetadata,
+} from '@/lib/utils/productMetadata';
 
 export async function POST(req: NextRequest) {
   try {
@@ -62,16 +66,18 @@ export async function POST(req: NextRequest) {
       categories.map((cat) => [cat.name.toLowerCase().trim(), cat.id])
     );
 
-    const products: Array<{
-      title: string;
-      description: string;
-      price: number;
-      mrp?: number | null;
-      stock: number;
-      category_id: string;
-      images: string[];
-      variants?: ProductVariantOptions | null;
-    }> = [];
+    const products: Array<
+      {
+        title: string;
+        description: string;
+        price: number;
+        mrp?: number | null;
+        stock: number;
+        category_id: string;
+        images: string[];
+        variants?: ProductVariantOptions | null;
+      } & ProductCatalogMetadata
+    > = [];
 
     const errors: string[] = [];
 
@@ -154,6 +160,22 @@ export async function POST(req: NextRequest) {
         styles: parseVariantListInput(stylesRaw),
       });
 
+      const meta = sanitizeCatalogMetadata({
+        sku: row['sku'] || row['product_code'] || row['code'],
+        subcategory: row['subcategory'] || row['sub_category'] || row['sub-category'],
+        brand: row['brand'] || row['manufacturer'],
+        publication: row['publication'] || row['publisher'],
+        author: row['author'],
+        isbn: row['isbn'] || row['isbn_13'] || row['isbn13'],
+        edition: row['edition'],
+        subject: row['subject'],
+        language: row['language'],
+        pack_size: row['pack_size'] || row['pages'] || row['pack'],
+        material: row['material'],
+        binding: row['binding'],
+        grade_level: row['grade_level'] || row['grade'] || row['class'],
+      });
+
       products.push({
         title,
         description,
@@ -163,6 +185,7 @@ export async function POST(req: NextRequest) {
         category_id: categoryId,
         images: [],
         ...(variants ? { variants } : {}),
+        ...(meta || {}),
       });
     }
 
@@ -178,16 +201,20 @@ export async function POST(req: NextRequest) {
 
     if (products.length > 0) {
       const result = await bulkCreateProducts(products);
+      const combinedErrors = [
+        ...errors,
+        ...(Array.isArray(result.duplicateErrors) ? result.duplicateErrors : []),
+      ];
 
       if (!result.success) {
         return NextResponse.json(
           {
             error: result.error || 'Failed to create products',
             created: result.created || 0,
-            failed: result.failed || products.length,
-            validationErrors: errors.length > 0 ? errors : undefined,
+            failed: (result.failed || 0) + errors.length,
+            validationErrors: combinedErrors.length > 0 ? combinedErrors : undefined,
           },
-          { status: 500 }
+          { status: 400 }
         );
       }
 
@@ -199,15 +226,18 @@ export async function POST(req: NextRequest) {
         requestId: createRequestId(),
         userId: user.id,
         actorEmail: user.email,
-        metadata: { created: result.created || 0, skippedRows: errors.length },
+        metadata: {
+          created: result.created || 0,
+          skippedRows: combinedErrors.length,
+        },
       });
 
       return NextResponse.json({
         success: true,
         created: result.created || 0,
-        failed: errors.length,
-        validationErrors: errors.length > 0 ? errors : undefined,
-        message: `Successfully created ${result.created} product(s)${errors.length > 0 ? `, ${errors.length} row(s) had errors` : ''}`,
+        failed: combinedErrors.length,
+        validationErrors: combinedErrors.length > 0 ? combinedErrors : undefined,
+        message: `Successfully created ${result.created} product(s)${combinedErrors.length > 0 ? `, ${combinedErrors.length} row(s) skipped (validation/duplicate)` : ''}`,
       });
     }
 

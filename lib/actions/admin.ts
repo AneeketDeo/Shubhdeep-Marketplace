@@ -8,9 +8,26 @@ import {
   sanitizeVariantOptions,
 } from '@/lib/utils/variants';
 import {
+  removeVariantsEntries,
   saveBulkProductVariants,
   saveProductVariantsEntry,
 } from '@/lib/actions/variantsStore';
+import {
+  getCatalogMetadataMap,
+  removeCatalogMetadataEntries,
+  saveBulkCatalogMetadata,
+  saveCatalogMetadataEntry,
+} from '@/lib/actions/catalogMetaStore';
+import {
+  DuplicateCheckCandidate,
+  ExistingCatalogIdentity,
+  ProductCatalogMetadata,
+  findDuplicateProductConflict,
+  normalizeIdentifierKey,
+  normalizeTitleKey,
+  sanitizeCatalogMetadata,
+} from '@/lib/utils/productMetadata';
+import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 
 export type ProductInput = {
   title: string;
@@ -21,7 +38,44 @@ export type ProductInput = {
   category_id: string;
   images: string[];
   variants?: ProductVariantOptions | null;
-};
+} & ProductCatalogMetadata;
+
+async function fetchExistingCatalogIdentities(
+  adminSupabase: ReturnType<typeof createAdminClient>
+): Promise<ExistingCatalogIdentity[]> {
+  try {
+    const table = adminSupabase.from('products');
+    if (!table || typeof table.select !== 'function') {
+      return [];
+    }
+    const { data, error } = await table.select('id, title');
+    if (error || !Array.isArray(data)) {
+      return [];
+    }
+    const metaMap = await getCatalogMetadataMap();
+    return (data as Array<{ id: string; title: string; sku?: string | null; isbn?: string | null }>).map(
+      (row) => ({
+        id: row.id,
+        title: row.title || '',
+        sku: row.sku ?? metaMap[row.id]?.sku ?? null,
+        isbn: row.isbn ?? metaMap[row.id]?.isbn ?? null,
+      })
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function checkSingleProductDuplicate(
+  adminSupabase: ReturnType<typeof createAdminClient>,
+  candidate: DuplicateCheckCandidate,
+  excludeProductId?: string
+): Promise<string | null> {
+  const existing = await fetchExistingCatalogIdentities(adminSupabase);
+  if (existing.length === 0) return null;
+  const conflict = findDuplicateProductConflict(candidate, existing, excludeProductId);
+  return conflict ? conflict.message : null;
+}
 
 function revalidateStoreAndAdmin(productId?: string) {
   revalidateTag('products', 'max');
@@ -50,8 +104,19 @@ export async function createProduct(
 
   const adminSupabase = createAdminClient();
   const sanitizedVariants = sanitizeVariantOptions(data.variants);
-  const payload = {
+  const sanitizedMeta = sanitizeCatalogMetadata(data);
+
+  const duplicateError = await checkSingleProductDuplicate(adminSupabase, {
     title: data.title,
+    sku: sanitizedMeta?.sku,
+    isbn: sanitizedMeta?.isbn,
+  });
+  if (duplicateError) {
+    return { success: false, error: duplicateError };
+  }
+
+  const payload = {
+    title: data.title.trim(),
     description: data.description,
     price: data.price,
     stock: data.stock,
@@ -66,7 +131,7 @@ export async function createProduct(
   // Graceful fallback if DB hasn't added `variants` or `mrp` column yet
   if (error && (isMissingColumnError(error, 'variants') || error.message?.toLowerCase().includes('mrp'))) {
     const fallbackPayload: Record<string, unknown> = {
-      title: data.title,
+      title: data.title.trim(),
       description: data.description,
       price: data.price,
       stock: data.stock,
@@ -84,17 +149,26 @@ export async function createProduct(
     return { success: false, error: error.message };
   }
 
-  if (sanitizedVariants) {
+  if (sanitizedVariants || sanitizedMeta) {
     try {
-      const { data: latestRow } = await adminSupabase
-        .from('products')
-        .select('id')
-        .eq('title', data.title)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single();
-      if (latestRow?.id) {
-        await saveProductVariantsEntry(latestRow.id, sanitizedVariants);
+      const table = adminSupabase.from('products');
+      if (table && typeof table.select === 'function') {
+        const { data: latestRow } = await table
+          .select('id')
+          .eq('title', data.title.trim())
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .single();
+        if (latestRow?.id) {
+          await Promise.all([
+            sanitizedVariants
+              ? saveProductVariantsEntry(latestRow.id, sanitizedVariants)
+              : Promise.resolve(),
+            sanitizedMeta
+              ? saveCatalogMetadataEntry(latestRow.id, sanitizedMeta)
+              : Promise.resolve(),
+          ]);
+        }
       }
     } catch {
       // Safe fallback when mocked or offline
@@ -117,8 +191,23 @@ export async function updateProduct(
 
   const adminSupabase = createAdminClient();
   const sanitizedVariants = sanitizeVariantOptions(data.variants);
+  const sanitizedMeta = sanitizeCatalogMetadata(data);
+
+  const duplicateError = await checkSingleProductDuplicate(
+    adminSupabase,
+    {
+      title: data.title,
+      sku: sanitizedMeta?.sku,
+      isbn: sanitizedMeta?.isbn,
+    },
+    id
+  );
+  if (duplicateError) {
+    return { success: false, error: duplicateError };
+  }
+
   const payload = {
-    title: data.title,
+    title: data.title.trim(),
     description: data.description,
     price: data.price,
     stock: data.stock,
@@ -132,7 +221,7 @@ export async function updateProduct(
 
   if (error && (isMissingColumnError(error, 'variants') || error.message?.toLowerCase().includes('mrp'))) {
     const fallbackPayload: Record<string, unknown> = {
-      title: data.title,
+      title: data.title.trim(),
       description: data.description,
       price: data.price,
       stock: data.stock,
@@ -150,7 +239,10 @@ export async function updateProduct(
     return { success: false, error: error.message };
   }
 
-  await saveProductVariantsEntry(id, sanitizedVariants);
+  await Promise.all([
+    saveProductVariantsEntry(id, sanitizedVariants),
+    saveCatalogMetadataEntry(id, sanitizedMeta),
+  ]);
 
   revalidateStoreAndAdmin(id);
   return { success: true };
@@ -173,15 +265,74 @@ export async function deleteProduct(
     return { success: false, error: error.message };
   }
 
-  await saveProductVariantsEntry(id, null);
+  await Promise.all([
+    saveProductVariantsEntry(id, null),
+    saveCatalogMetadataEntry(id, null),
+  ]);
 
   revalidateStoreAndAdmin(id);
   return { success: true };
 }
 
+export async function bulkDeleteProducts(
+  ids: string[]
+): Promise<{ success: boolean; deleted?: number; error?: string }> {
+  const startedAt = Date.now();
+  try {
+    await assertAdmin();
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Unauthorized' };
+  }
+
+  const uniqueIds = Array.from(
+    new Set(
+      (Array.isArray(ids) ? ids : [])
+        .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+        .map((id) => id.trim())
+    )
+  ).slice(0, 500);
+
+  if (uniqueIds.length === 0) {
+    return { success: false, error: 'No product IDs selected for deletion' };
+  }
+
+  const adminSupabase = createAdminClient();
+  const { error } = await adminSupabase
+    .from('products')
+    .delete()
+    .in('id', uniqueIds);
+
+  if (error) {
+    return { success: false, error: error.message || 'Bulk delete failed' };
+  }
+
+  await Promise.all([
+    removeVariantsEntries(uniqueIds),
+    removeCatalogMetadataEntries(uniqueIds),
+  ]);
+
+  await logAppEvent({
+    level: 'info',
+    category: 'admin',
+    event: 'admin.products.bulk_delete',
+    message: `Bulk deleted ${uniqueIds.length} product(s)`,
+    durationMs: Date.now() - startedAt,
+    metadata: { count: uniqueIds.length },
+  });
+
+  revalidateStoreAndAdmin();
+  return { success: true, deleted: uniqueIds.length };
+}
+
 export async function bulkCreateProducts(
   products: ProductInput[]
-): Promise<{ success: boolean; error?: string; created?: number; failed?: number }> {
+): Promise<{
+  success: boolean;
+  error?: string;
+  created?: number;
+  failed?: number;
+  duplicateErrors?: string[];
+}> {
   try {
     await assertAdmin();
   } catch (err: any) {
@@ -194,10 +345,65 @@ export async function bulkCreateProducts(
   }
 
   const adminSupabase = createAdminClient();
-  const normalizedRows = products.map((p) => {
+  const existingCatalog = await fetchExistingCatalogIdentities(adminSupabase);
+
+  const seenTitleKeys = new Set<string>(
+    existingCatalog.map((item) => normalizeTitleKey(item.title)).filter(Boolean)
+  );
+  const seenSkuKeys = new Set<string>(
+    existingCatalog.map((item) => normalizeIdentifierKey(item.sku)).filter(Boolean)
+  );
+  const seenIsbnKeys = new Set<string>(
+    existingCatalog.map((item) => normalizeIdentifierKey(item.isbn)).filter(Boolean)
+  );
+
+  const duplicateErrors: string[] = [];
+  const acceptedInputs: ProductInput[] = [];
+
+  products.forEach((p, idx) => {
+    const titleKey = normalizeTitleKey(p.title || '');
+    const skuKey = normalizeIdentifierKey(p.sku);
+    const isbnKey = normalizeIdentifierKey(p.isbn);
+
+    if (titleKey && seenTitleKeys.has(titleKey)) {
+      duplicateErrors.push(
+        `Product #${idx + 1} ("${p.title}"): Duplicate product title skipped`
+      );
+      return;
+    }
+    if (skuKey && seenSkuKeys.has(skuKey)) {
+      duplicateErrors.push(
+        `Product #${idx + 1} ("${p.title}"): Duplicate SKU "${p.sku}" skipped`
+      );
+      return;
+    }
+    if (isbnKey && seenIsbnKeys.has(isbnKey)) {
+      duplicateErrors.push(
+        `Product #${idx + 1} ("${p.title}"): Duplicate ISBN "${p.isbn}" skipped`
+      );
+      return;
+    }
+
+    if (titleKey) seenTitleKeys.add(titleKey);
+    if (skuKey) seenSkuKeys.add(skuKey);
+    if (isbnKey) seenIsbnKeys.add(isbnKey);
+    acceptedInputs.push(p);
+  });
+
+  if (acceptedInputs.length === 0) {
+    return {
+      success: false,
+      error: duplicateErrors[0] || 'All uploaded products were duplicates.',
+      created: 0,
+      failed: products.length,
+      duplicateErrors,
+    };
+  }
+
+  const normalizedRows = acceptedInputs.map((p) => {
     const sanitizedVariants = sanitizeVariantOptions(p.variants);
     return {
-      title: p.title,
+      title: p.title.trim(),
       description: p.description,
       price: p.price,
       stock: p.stock,
@@ -230,19 +436,37 @@ export async function bulkCreateProducts(
   }
 
   if (error) {
-    return { success: false, error: error.message, created: 0, failed: products.length };
+    return {
+      success: false,
+      error: error.message,
+      created: 0,
+      failed: products.length,
+      duplicateErrors,
+    };
   }
 
   if (Array.isArray(data)) {
-    const entries = data.map((createdRow: { id: string }, index: number) => ({
+    const variantEntries = data.map((createdRow: { id: string }, index: number) => ({
       id: createdRow.id,
-      variants: products[index]?.variants ?? null,
+      variants: acceptedInputs[index]?.variants ?? null,
     }));
-    await saveBulkProductVariants(entries);
+    const metaEntries = data.map((createdRow: { id: string }, index: number) => ({
+      id: createdRow.id,
+      meta: sanitizeCatalogMetadata(acceptedInputs[index]),
+    }));
+    await Promise.all([
+      saveBulkProductVariants(variantEntries),
+      saveBulkCatalogMetadata(metaEntries),
+    ]);
   }
 
   revalidateStoreAndAdmin();
-  return { success: true, created: data?.length || 0, failed: 0 };
+  return {
+    success: true,
+    created: data?.length || 0,
+    failed: duplicateErrors.length,
+    duplicateErrors,
+  };
 }
 
 export async function createCategory(

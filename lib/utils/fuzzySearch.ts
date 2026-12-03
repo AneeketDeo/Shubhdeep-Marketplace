@@ -3,6 +3,13 @@ export type SearchableProduct = {
   title: string;
   description?: string;
   category?: { name?: string } | null;
+  subcategory?: string | null;
+  brand?: string | null;
+  publication?: string | null;
+  author?: string | null;
+  isbn?: string | null;
+  sku?: string | null;
+  subject?: string | null;
 };
 
 function normalize(str: string): string {
@@ -85,6 +92,19 @@ export function scoreProductMatch(item: SearchableProduct, rawQuery: string): nu
   const titleNorm = normalize(item.title || '');
   const descNorm = normalize(item.description || '');
   const catNorm = normalize(item.category?.name || '');
+  const metaNorm = normalize(
+    [
+      item.subcategory,
+      item.publication,
+      item.brand,
+      item.author,
+      item.subject,
+      item.isbn,
+      item.sku,
+    ]
+      .filter(Boolean)
+      .join(' ')
+  );
 
   let score = 0;
 
@@ -93,6 +113,7 @@ export function scoreProductMatch(item: SearchableProduct, rawQuery: string): nu
   else if (titleNorm.includes(query)) score += 65;
 
   if (catNorm.includes(query)) score += 35;
+  if (metaNorm && metaNorm.includes(query)) score += 45;
   if (descNorm.includes(query)) score += 20;
 
   const queryTokens = tokenize(query);
@@ -100,14 +121,16 @@ export function scoreProductMatch(item: SearchableProduct, rawQuery: string): nu
 
   const titleWords = tokenize(titleNorm);
   const catWords = tokenize(catNorm);
+  const metaWords = tokenize(metaNorm);
   const descWords = tokenize(descNorm);
 
   let matchedTokens = 0;
   for (const token of queryTokens) {
     const titleScore = scoreTokenAgainstWords(token, titleWords);
+    const metaScore = Math.round(scoreTokenAgainstWords(token, metaWords) * 0.85);
     const catScore = Math.round(scoreTokenAgainstWords(token, catWords) * 0.65);
     const descScore = Math.round(scoreTokenAgainstWords(token, descWords) * 0.45);
-    const tokenBest = Math.max(titleScore, catScore, descScore);
+    const tokenBest = Math.max(titleScore, metaScore, catScore, descScore);
 
     if (tokenBest > 0) {
       matchedTokens++;

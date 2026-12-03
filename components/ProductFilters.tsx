@@ -7,7 +7,9 @@ import { Filter, RotateCcw } from 'lucide-react';
 
 type ProductFiltersProps = {
   categories: Category[];
+  subcategories?: string[];
   currentCategory: string;
+  currentSubcategory?: string;
   currentSort?: string;
   currentSearch?: string;
   currentMinPrice?: string;
@@ -17,7 +19,9 @@ type ProductFiltersProps = {
 
 export function ProductFilters({
   categories,
+  subcategories = [],
   currentCategory,
+  currentSubcategory = '',
   currentSort = '',
   currentSearch = '',
   currentMinPrice = '',
@@ -28,6 +32,7 @@ export function ProductFilters({
   const searchParams = useSearchParams();
 
   const [search, setSearch] = useState(currentSearch);
+  const [subcategory, setSubcategory] = useState(currentSubcategory);
   const [minPrice, setMinPrice] = useState(currentMinPrice);
   const [maxPrice, setMaxPrice] = useState(currentMaxPrice);
   const [sort, setSort] = useState(currentSort);
@@ -35,6 +40,7 @@ export function ProductFilters({
 
   const latestRef = useRef({
     search: currentSearch,
+    subcategory: currentSubcategory,
     minPrice: currentMinPrice,
     maxPrice: currentMaxPrice,
     sort: currentSort,
@@ -43,23 +49,26 @@ export function ProductFilters({
 
   useEffect(() => {
     setSearch(currentSearch);
+    setSubcategory(currentSubcategory);
     setMinPrice(currentMinPrice);
     setMaxPrice(currentMaxPrice);
     setSort(currentSort);
     setDiscountOnly(currentDiscountOnly);
     latestRef.current = {
       search: currentSearch,
+      subcategory: currentSubcategory,
       minPrice: currentMinPrice,
       maxPrice: currentMaxPrice,
       sort: currentSort,
       discountOnly: currentDiscountOnly,
     };
-  }, [currentSearch, currentMinPrice, currentMaxPrice, currentSort, currentDiscountOnly]);
+  }, [currentSearch, currentSubcategory, currentMinPrice, currentMaxPrice, currentSort, currentDiscountOnly]);
 
   const navigateWithParams = (
     targetCategory: string,
     overrides: Partial<{
       search: string;
+      subcategory: string;
       sort: string;
       minPrice: string;
       maxPrice: string;
@@ -72,6 +81,7 @@ export function ProductFilters({
     latestRef.current = merged;
 
     const nextSearch = merged.search;
+    const nextSubcategory = merged.subcategory;
     const nextSort = merged.sort;
     const nextMin = merged.minPrice;
     const nextMax = merged.maxPrice;
@@ -79,6 +89,9 @@ export function ProductFilters({
 
     if (nextSearch.trim()) params.set('search', nextSearch.trim());
     else params.delete('search');
+
+    if (nextSubcategory.trim()) params.set('subcategory', nextSubcategory.trim());
+    else params.delete('subcategory');
 
     if (nextSort) params.set('sort', nextSort);
     else params.delete('sort');
@@ -103,12 +116,14 @@ export function ProductFilters({
 
   const handleReset = () => {
     setSearch('');
+    setSubcategory('');
     setMinPrice('');
     setMaxPrice('');
     setSort('');
     setDiscountOnly(false);
     latestRef.current = {
       search: '',
+      subcategory: '',
       minPrice: '',
       maxPrice: '',
       sort: '',
@@ -119,6 +134,7 @@ export function ProductFilters({
 
   const hasActiveFilters = Boolean(
     currentCategory !== 'all' ||
+      currentSubcategory ||
       currentSearch ||
       currentMinPrice ||
       currentMaxPrice ||
@@ -140,7 +156,7 @@ export function ProductFilters({
         <select
           aria-label="Filter by category"
           value={currentCategory}
-          onChange={(e) => navigateWithParams(e.target.value)}
+          onChange={(e) => navigateWithParams(e.target.value, { subcategory: '' })}
           className="col-span-2 sm:col-span-1 w-full sm:w-auto px-3 py-2 border border-gray-300 rounded-xl text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
         >
           <option value="all">All Categories</option>
@@ -150,6 +166,25 @@ export function ProductFilters({
             </option>
           ))}
         </select>
+
+        {subcategories.length > 0 && (
+          <select
+            aria-label="Filter by subcategory"
+            value={subcategory}
+            onChange={(e) => {
+              setSubcategory(e.target.value);
+              navigateWithParams(currentCategory, { subcategory: e.target.value });
+            }}
+            className="col-span-2 sm:col-span-1 w-full sm:w-auto px-3 py-2 border border-gray-300 rounded-xl text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="">All Subcategories</option>
+            {subcategories.map((sub) => (
+              <option key={sub} value={sub}>
+                {sub}
+              </option>
+            ))}
+          </select>
+        )}
 
         <input
           type="text"

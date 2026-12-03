@@ -11,6 +11,15 @@ export type ExtractedProductFields = {
   stock?: number;
   category_id?: string;
   category_name?: string;
+  subcategory?: string;
+  publication?: string;
+  author?: string;
+  isbn?: string;
+  brand?: string;
+  sku?: string;
+  subject?: string;
+  language?: string;
+  pack_size?: string;
   assistantReply: string;
 };
 
@@ -137,6 +146,9 @@ export function normalizeExtractedProduct(
       ? raw.assistantReply.trim()
       : fallbackReply;
 
+  const cleanStr = (v: unknown, max = 80) =>
+    typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
+
   return {
     title,
     description,
@@ -145,6 +157,15 @@ export function normalizeExtractedProduct(
     stock,
     category_id: matchedCat?.id,
     category_name: matchedCat?.name,
+    subcategory: cleanStr(raw.subcategory, 64),
+    publication: cleanStr(raw.publication ?? raw.publisher, 96),
+    author: cleanStr(raw.author, 96),
+    isbn: cleanStr(raw.isbn, 32),
+    brand: cleanStr(raw.brand, 64),
+    sku: cleanStr(raw.sku, 48),
+    subject: cleanStr(raw.subject, 64),
+    language: cleanStr(raw.language, 40),
+    pack_size: cleanStr(raw.pack_size, 48),
     assistantReply,
   };
 }
@@ -165,6 +186,14 @@ Return ONLY a strict JSON object with these keys:
 - "stock": integer | null (available inventory units; if admin says "out of stock", use 0; null if omitted)
 - "category_id": string | null (pick the single best matching category ID from the list below, or null if unclear)
 - "category_name": string | null (matched category name from the list below)
+- "subcategory": string | null (e.g. Gel Pens, Spiral Bound, Textbooks, Exam & Competitive Prep)
+- "publication": string | null (for books: publisher/publication name if mentioned)
+- "author": string | null (book author if mentioned)
+- "isbn": string | null (ISBN if mentioned)
+- "brand": string | null (stationery brand if mentioned)
+- "subject": string | null (academic subject if mentioned)
+- "language": string | null (book language if mentioned)
+- "pack_size": string | null (pack count or page count if mentioned)
 - "assistantReply": string (brief 1-sentence confirmation summarizing what was extracted and reminding the admin to upload images manually)
 
 Available store categories:
@@ -263,6 +292,20 @@ export function extractProductLocallyFromTranscript(
   const title = rawTitle ? rawTitle.slice(0, 90) : undefined;
   const description = clean || title;
 
+  const pubMatch = clean.match(
+    /\b(?:publication|publisher|published by)\s*(?:is|:|=)?\s*([a-zA-Z0-9 &.'-]{2,60}?)(?=[,.]|\bauthor\b|\bisbn\b|\bprice\b|\bmrp\b|\bstock\b|$)/i
+  );
+  const authorMatch = clean.match(
+    /\b(?:author|by)\s*(?:is|:|=)?\s*([a-zA-Z0-9 &.'-]{2,60}?)(?=[,.]|\bpublication\b|\bisbn\b|\bprice\b|\bmrp\b|\bstock\b|$)/i
+  );
+  const isbnMatch = clean.match(/\bisbn\s*(?:is|:|=)?\s*([0-9Xx-]{10,17})\b/i);
+  const brandMatch = clean.match(
+    /\b(?:brand)\s*(?:is|:|=)?\s*([a-zA-Z0-9 &.'-]{2,40}?)(?=[,.]|\bprice\b|\bmrp\b|\bstock\b|$)/i
+  );
+  const subcatMatch = clean.match(
+    /\b(?:subcategory|sub-category)\s*(?:is|:|=)?\s*([a-zA-Z0-9 &/-]{2,45}?)(?=[,.]|\bprice\b|\bmrp\b|\bstock\b|$)/i
+  );
+
   return normalizeExtractedProduct(
     {
       title,
@@ -272,6 +315,11 @@ export function extractProductLocallyFromTranscript(
       stock,
       category_id: matchedCat?.id,
       category_name: matchedCat?.name,
+      publication: pubMatch?.[1]?.trim(),
+      author: authorMatch?.[1]?.trim(),
+      isbn: isbnMatch?.[1]?.trim(),
+      brand: brandMatch?.[1]?.trim(),
+      subcategory: subcatMatch?.[1]?.trim(),
     },
     categories
   );

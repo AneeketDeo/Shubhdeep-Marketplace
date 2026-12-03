@@ -31,7 +31,7 @@ describe('Mobile Responsiveness & Touch Layout Invariants', () => {
       'utf8'
     );
     const adminProducts = fs.readFileSync(
-      path.join(process.cwd(), 'app/admin/(protected)/products/page.tsx'),
+      path.join(process.cwd(), 'components/AdminProductsClient.tsx'),
       'utf8'
     );
     const adminOrders = fs.readFileSync(

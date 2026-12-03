@@ -10,6 +10,7 @@ type PageProps = {
   params: Promise<{ id: string }>;
   searchParams: Promise<{
     search?: string;
+    subcategory?: string;
     sort?: string;
     minPrice?: string;
     maxPrice?: string;
@@ -19,24 +20,34 @@ type PageProps = {
 
 export default async function CategoryPage({ params, searchParams }: PageProps) {
   const { id } = await params;
-  const { search, sort, minPrice, maxPrice, discount } = await searchParams;
+  const { search, subcategory, sort, minPrice, maxPrice, discount } = await searchParams;
 
   const parsedMin = minPrice ? Number(minPrice) : undefined;
   const parsedMax = maxPrice ? Number(maxPrice) : undefined;
   const discountOnly = discount === 'true';
 
-  const [products, categories, ratingSummaries] = await Promise.all([
+  const [products, categoryWideProducts, categories, ratingSummaries] = await Promise.all([
     getProducts({
       categoryId: id,
+      subcategory,
       search,
       sortBy: (sort as ProductSortBy) || undefined,
       minPrice: parsedMin !== undefined && Number.isFinite(parsedMin) ? parsedMin : undefined,
       maxPrice: parsedMax !== undefined && Number.isFinite(parsedMax) ? parsedMax : undefined,
       discountOnly,
     }),
+    getProducts({ categoryId: id }),
     getCategories(),
     getAllProductRatingSummaries(),
   ]);
+
+  const subcategories = Array.from(
+    new Set(
+      categoryWideProducts
+        .map((p) => (p.subcategory || '').trim())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => a.localeCompare(b));
 
   const categoryName =
     categories.find((c) => c.id === id)?.name || 'All Products';
@@ -81,7 +92,9 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
 
       <ProductFilters
         categories={categories}
+        subcategories={subcategories}
         currentCategory={id}
+        currentSubcategory={subcategory || ''}
         currentSort={sort || ''}
         currentSearch={search || ''}
         currentMinPrice={minPrice || ''}

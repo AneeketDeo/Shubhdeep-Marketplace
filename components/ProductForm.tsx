@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import { BookOpen, Sparkles } from 'lucide-react';
 import { Product, Category } from '@/lib/types/database';
 import { createProduct, updateProduct } from '@/lib/actions/admin';
 import { createClient } from '@/lib/supabase/client';
@@ -17,6 +18,11 @@ import {
   parseVariantListInput,
   sanitizeVariantOptions,
 } from '@/lib/utils/variants';
+import {
+  generateProductSku,
+  getSuggestedSubcategories,
+  sanitizeCatalogMetadata,
+} from '@/lib/utils/productMetadata';
 
 const productSchema = z
   .object({
@@ -29,6 +35,19 @@ const productSchema = z
       .or(z.nan().transform(() => undefined)),
     stock: z.number().min(0, 'Stock cannot be negative'),
     category_id: z.string().min(1, 'Category is required'),
+    subcategory: z.string().max(64).optional(),
+    sku: z.string().max(48).optional(),
+    brand: z.string().max(64).optional(),
+    publication: z.string().max(96).optional(),
+    author: z.string().max(96).optional(),
+    isbn: z.string().max(32).optional(),
+    edition: z.string().max(48).optional(),
+    subject: z.string().max(64).optional(),
+    language: z.string().max(40).optional(),
+    pack_size: z.string().max(48).optional(),
+    material: z.string().max(64).optional(),
+    binding: z.string().max(48).optional(),
+    grade_level: z.string().max(48).optional(),
   })
   .refine((data) => data.mrp === undefined || data.mrp >= data.price, {
     message: 'MRP must be greater than or equal to selling price',
@@ -46,6 +65,7 @@ export function ProductForm({ product, categories }: ProductFormProps) {
   const router = useRouter();
   const { showToast } = useAppAuth();
   const [loading, setLoading] = useState(false);
+  const [serverError, setServerError] = useState('');
   const [images, setImages] = useState<string[]>(product?.images || []);
   const [uploading, setUploading] = useState(false);
 
@@ -79,12 +99,44 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           mrp: product.mrp ?? undefined,
           stock: product.stock,
           category_id: product.category_id,
+          subcategory: product.subcategory || '',
+          sku: product.sku || '',
+          brand: product.brand || '',
+          publication: product.publication || '',
+          author: product.author || '',
+          isbn: product.isbn || '',
+          edition: product.edition || '',
+          subject: product.subject || '',
+          language: product.language || '',
+          pack_size: product.pack_size || '',
+          material: product.material || '',
+          binding: product.binding || '',
+          grade_level: product.grade_level || '',
         }
-      : undefined,
+      : {
+          subcategory: '',
+          sku: '',
+          brand: '',
+          publication: '',
+          author: '',
+          isbn: '',
+          edition: '',
+          subject: '',
+          language: '',
+          pack_size: '',
+          material: '',
+          binding: '',
+          grade_level: '',
+        },
   });
 
+  const watchedTitle = watch('title');
   const watchedPrice = watch('price');
   const watchedMrp = watch('mrp');
+  const watchedCategoryId = watch('category_id');
+  const selectedCategory = categories.find((c) => c.id === watchedCategoryId);
+  const suggestedSubcategories = getSuggestedSubcategories(selectedCategory?.name);
+
   const previewDiscount =
     watchedMrp && watchedPrice && watchedMrp > watchedPrice
       ? Math.round(((watchedMrp - watchedPrice) / watchedMrp) * 100)
@@ -130,7 +182,16 @@ export function ProductForm({ product, categories }: ProductFormProps) {
     setImages(images.filter((_, i) => i !== index));
   };
 
+  const handleGenerateSku = () => {
+    const generated = generateProductSku(
+      watchedTitle || 'ITEM',
+      selectedCategory?.name || 'SD'
+    );
+    setValue('sku', generated, { shouldDirty: true });
+  };
+
   const onSubmit = async (data: ProductFormData) => {
+    setServerError('');
     if (images.length === 0) {
       showToast('Please upload at least one image', { type: 'error' });
       return;
@@ -144,6 +205,8 @@ export function ProductForm({ product, categories }: ProductFormProps) {
         })
       : null;
 
+    const catalogMeta = sanitizeCatalogMetadata(data);
+
     setLoading(true);
 
     try {
@@ -156,6 +219,7 @@ export function ProductForm({ product, categories }: ProductFormProps) {
         category_id: data.category_id,
         images,
         variants: configuredVariants,
+        ...(catalogMeta || {}),
       };
 
       if (product) {
@@ -165,6 +229,7 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           router.push('/admin/products');
           router.refresh();
         } else {
+          setServerError(result.error || 'Failed to update product');
           showToast(result.error || 'Failed to update product', { type: 'error' });
         }
       } else {
@@ -174,10 +239,12 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           router.push('/admin/products');
           router.refresh();
         } else {
+          setServerError(result.error || 'Failed to create product');
           showToast(result.error || 'Failed to create product', { type: 'error' });
         }
       }
     } catch (error: any) {
+      setServerError(error.message || 'An error occurred');
       showToast(error.message || 'An error occurred', { type: 'error' });
     } finally {
       setLoading(false);
@@ -203,6 +270,33 @@ export function ProductForm({ product, categories }: ProductFormProps) {
     if (fields.category_id) {
       setValue('category_id', fields.category_id, { shouldValidate: true, shouldDirty: true });
     }
+    if (fields.subcategory) {
+      setValue('subcategory', fields.subcategory, { shouldDirty: true });
+    }
+    if (fields.publication) {
+      setValue('publication', fields.publication, { shouldDirty: true });
+    }
+    if (fields.author) {
+      setValue('author', fields.author, { shouldDirty: true });
+    }
+    if (fields.isbn) {
+      setValue('isbn', fields.isbn, { shouldDirty: true });
+    }
+    if (fields.brand) {
+      setValue('brand', fields.brand, { shouldDirty: true });
+    }
+    if (fields.sku) {
+      setValue('sku', fields.sku, { shouldDirty: true });
+    }
+    if (fields.subject) {
+      setValue('subject', fields.subject, { shouldDirty: true });
+    }
+    if (fields.language) {
+      setValue('language', fields.language, { shouldDirty: true });
+    }
+    if (fields.pack_size) {
+      setValue('pack_size', fields.pack_size, { shouldDirty: true });
+    }
   };
 
   const parsedColors = enableVariants ? parseVariantListInput(colorsInput) : [];
@@ -219,17 +313,50 @@ export function ProductForm({ product, categories }: ProductFormProps) {
       )}
       <form
         onSubmit={handleSubmit(onSubmit)}
-        className="max-w-2xl bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm space-y-6"
+        className="max-w-3xl bg-white text-gray-900 border border-gray-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6"
       >
-        <div>
-          <label className="block text-sm font-medium mb-1 text-gray-900">Title</label>
-          <input
-            {...register('title')}
-            className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
-          />
-          {errors.title && (
-            <p className="text-red-500 text-sm mt-1">{errors.title.message}</p>
-          )}
+        {serverError && (
+          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800 font-medium">
+            {serverError}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="sm:col-span-2">
+            <label className="block text-sm font-medium mb-1 text-gray-900">
+              Unique Product Title
+            </label>
+            <input
+              {...register('title')}
+              placeholder="e.g. Classmate Pulse A4 Spiral Notebook 300 Pages"
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
+            />
+            {errors.title && (
+              <p className="text-red-500 text-sm mt-1">{errors.title.message}</p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium mb-1 text-gray-900">
+              SKU / Product Code (Unique)
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                {...register('sku')}
+                placeholder="e.g. NB-CLM-300"
+                className="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white text-sm uppercase"
+              />
+              <button
+                type="button"
+                onClick={handleGenerateSku}
+                title="Auto-generate unique SKU"
+                className="px-2.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 text-xs font-semibold shrink-0 inline-flex items-center gap-1"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Auto
+              </button>
+            </div>
+          </div>
         </div>
 
         <div>
@@ -294,22 +421,181 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           </div>
         </div>
 
-        <div>
-          <label className="block text-sm font-medium mb-1 text-gray-900">Category</label>
-          <select
-            {...register('category_id')}
-            className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
-          >
-            <option value="">Select a category</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-          {errors.category_id && (
-            <p className="text-red-500 text-sm mt-1">{errors.category_id.message}</p>
-          )}
+        {/* Category + Subcategory */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium mb-1 text-gray-900">Category</label>
+            <select
+              {...register('category_id')}
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
+            >
+              <option value="">Select a category</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+            {errors.category_id && (
+              <p className="text-red-500 text-sm mt-1">{errors.category_id.message}</p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium mb-1 text-gray-900">
+              Subcategory (Optional)
+            </label>
+            <input
+              {...register('subcategory')}
+              list="sd-subcategory-suggestions"
+              placeholder="e.g. Gel Pens, Spiral Bound, Exam & Competitive Prep"
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
+            />
+            <datalist id="sd-subcategory-suggestions">
+              {suggestedSubcategories.map((sub) => (
+                <option key={sub} value={sub} />
+              ))}
+            </datalist>
+          </div>
+        </div>
+
+        {/* Book & Stationery Specifications */}
+        <div className="border border-indigo-100 rounded-2xl p-4 sm:p-5 bg-indigo-50/40 space-y-4">
+          <div className="flex items-center gap-2">
+            <BookOpen className="h-4 w-4 text-indigo-800 shrink-0" />
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">
+                Book &amp; Stationery Attributes (Optional)
+              </h3>
+              <p className="text-xs text-gray-600">
+                Add Publication, Author &amp; ISBN for books, or Brand, Pack Size &amp; Material for
+                stationery.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Publication / Publisher (Books)
+              </label>
+              <input
+                {...register('publication')}
+                placeholder="e.g. NCERT, Nirali, Arihant"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Author (Books)
+              </label>
+              <input
+                {...register('author')}
+                placeholder="e.g. R.D. Sharma"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                ISBN (Unique Book ID)
+              </label>
+              <input
+                {...register('isbn')}
+                placeholder="e.g. 978-9354512345"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Edition / Year
+              </label>
+              <input
+                {...register('edition')}
+                placeholder="e.g. 2026 Revised Edition"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Subject / Topic
+              </label>
+              <input
+                {...register('subject')}
+                placeholder="e.g. Secretarial Practice"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Language
+              </label>
+              <input
+                {...register('language')}
+                placeholder="e.g. English, Hindi, Marathi"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Brand / Manufacturer (Stationery)
+              </label>
+              <input
+                {...register('brand')}
+                placeholder="e.g. Classmate, Camlin, Hauser"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Pack Size / Page Count
+              </label>
+              <input
+                {...register('pack_size')}
+                placeholder="e.g. Pack of 10 / 200 Pages"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Material / Paper GSM
+              </label>
+              <input
+                {...register('material')}
+                placeholder="e.g. 80 GSM Bright Paper"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Binding / Tip / Finish
+              </label>
+              <input
+                {...register('binding')}
+                placeholder="e.g. Spiral, Hardcover, 0.5mm Tip"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Grade / Academic Level
+              </label>
+              <input
+                {...register('grade_level')}
+                placeholder="e.g. Std 12, FYBCom, All Ages"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-xl bg-white text-gray-900"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Optional Product Variants (disabled by default) */}
@@ -407,7 +693,7 @@ export function ProductForm({ product, categories }: ProductFormProps) {
             className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
           />
           {uploading && <p className="text-sm text-gray-600 mt-1">Uploading...</p>}
-          <div className="grid grid-cols-4 gap-4 mt-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4">
             {images.map((image, index) => (
               <div key={index} className="relative h-24 w-full">
                 <Image
@@ -429,7 +715,7 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           </div>
         </div>
 
-        <div className="flex gap-4">
+        <div className="flex flex-wrap gap-3 sm:gap-4">
           <button
             type="submit"
             disabled={loading}

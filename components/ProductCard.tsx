@@ -154,14 +154,21 @@ export function ProductCard({ product, ratingSummary }: ProductCardProps) {
         </div>
 
         <div className="p-4 flex flex-col flex-1">
-          {product.category?.name && (
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-primary-container mb-1">
-              {product.category.name}
+          {(product.category?.name || product.subcategory) && (
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-primary-container mb-1 truncate">
+              {product.category?.name}
+              {product.category?.name && product.subcategory ? ' / ' : ''}
+              {product.subcategory}
             </span>
           )}
-          <h3 className="font-semibold text-base mb-1.5 line-clamp-2 text-navy-ink group-hover:text-primary-container transition">
+          <h3 className="font-semibold text-base mb-1 line-clamp-2 text-navy-ink group-hover:text-primary-container transition">
             {product.title}
           </h3>
+          {(product.publication || product.brand) && (
+            <p className="text-[11px] font-medium text-indigo-700 mb-1.5 truncate">
+              {product.publication ? `Pub: ${product.publication}` : product.brand}
+            </p>
+          )}
 
           {ratingSummary && ratingSummary.count > 0 && (
             <div className="mb-2">

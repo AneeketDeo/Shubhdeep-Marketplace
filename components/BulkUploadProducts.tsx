@@ -28,20 +28,46 @@ export function BulkUploadProducts({ initialOpen = false }: BulkUploadProductsPr
   const handleDownloadTemplate = () => {
     const sampleRows = [
       {
+        sku: 'NB-CLASS-200',
         title: 'Classic Ruled Notebook A5',
         description: '200 pages 80 GSM ruled hardcover notebook',
         price: 149,
         mrp: 199,
         stock: 50,
         category: 'Notebooks',
+        subcategory: 'Single Line Ruled',
+        brand: 'Classmate',
+        publication: '',
+        author: '',
+        isbn: '',
+        edition: '',
+        subject: '',
+        language: 'English',
+        pack_size: '200 Pages',
+        material: '80 GSM Paper',
+        binding: 'Hardbound',
+        grade_level: 'School & College',
       },
       {
-        title: 'Blue Gel Pen Pack (10 pcs)',
-        description: 'Smooth 0.5mm quick-dry gel pens',
-        price: 99,
-        mrp: 120,
-        stock: 100,
-        category: 'Pens & Pencils',
+        sku: 'BK-NIR-SP12',
+        title: 'Secretarial Practice MLQ Std 12',
+        description: 'Board exam most likely questions & solved model papers',
+        price: 185,
+        mrp: 220,
+        stock: 35,
+        category: 'Books',
+        subcategory: 'Solved Papers & MLQ',
+        brand: '',
+        publication: 'Nirali Prakashan',
+        author: 'Prof. A. Kulkarni',
+        isbn: '9789354512345',
+        edition: '2026 Edition',
+        subject: 'Secretarial Practice',
+        language: 'English',
+        pack_size: '264 Pages',
+        material: '70 GSM Maplitho',
+        binding: 'Paperback',
+        grade_level: 'Std 12 Commerce',
       },
     ];
     const worksheet = utils.json_to_sheet(sampleRows);
@@ -165,10 +191,11 @@ export function BulkUploadProducts({ initialOpen = false }: BulkUploadProductsPr
                   className="w-full px-4 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-gray-900 bg-white"
                 />
                 <p className="text-xs text-gray-600 mt-2">
-                  Required columns: <strong>title, description, price, stock, category</strong> (name or ID). Optional: <strong>mrp</strong>.
+                  Required columns: <strong>title, description, price, stock, category</strong> (name or ID).
+                  Optional: <strong>mrp, sku, subcategory, brand, publication, author, isbn, edition, subject, language, pack_size, material, binding, grade_level</strong>.
                 </p>
-                <p className="text-xs text-gray-500">
-                  Note: Product images are excluded and can be added later via Edit Product.
+                <p className="text-xs text-gray-500 mt-1">
+                  Duplicate titles, SKUs, or ISBNs (both inside the sheet and against existing catalog items) are automatically skipped and reported.
                 </p>
               </div>
 

@@ -10,6 +10,7 @@ import { ProductCard } from '@/components/ProductCard';
 import { StarRating } from '@/components/StarRating';
 import { summarizeReviews } from '@/lib/utils/reviews';
 import { getAllProductRatingSummaries, getReviewsForProduct } from '@/lib/actions/reviews';
+import { buildProductSpecificationRows } from '@/lib/utils/productMetadata';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -31,6 +32,10 @@ export default async function ProductDetailPage({ params }: PageProps) {
   const discountPct = getDiscountPercentage(product.price, product.mrp);
   const hasDiscount = discountPct > 0 && product.mrp;
   const ratingSummary = summarizeReviews(reviews);
+  const specificationRows = buildProductSpecificationRows({
+    ...product,
+    categoryName: product.category?.name,
+  });
 
   return (
     <div className="container mx-auto px-4 py-8">
@@ -62,10 +67,24 @@ export default async function ProductDetailPage({ params }: PageProps) {
         {/* Product Info */}
         <div className="flex flex-col justify-between space-y-6">
           <div>
-            {product.category?.name && (
-              <span className="inline-block text-xs font-semibold uppercase tracking-wider text-primary-container bg-indigo-50 px-2.5 py-1 rounded-full mb-3">
-                {product.category.name}
-              </span>
+            {(product.category?.name || product.subcategory) && (
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                {product.category?.name && (
+                  <span className="inline-block text-xs font-semibold uppercase tracking-wider text-primary-container bg-indigo-50 px-2.5 py-1 rounded-full">
+                    {product.category.name}
+                  </span>
+                )}
+                {product.subcategory && (
+                  <Link
+                    href={`/category/${product.category_id || 'all'}?subcategory=${encodeURIComponent(
+                      product.subcategory
+                    )}`}
+                    className="inline-block text-xs font-semibold text-amber-ink bg-amber-tint border border-amber-200 px-2.5 py-1 rounded-full hover:bg-amber-100 transition"
+                  >
+                    {product.subcategory}
+                  </Link>
+                )}
+              </div>
             )}
             <h1 className="text-3xl md:text-4xl font-bold mb-3 text-navy-ink">
               {product.title}
@@ -126,6 +145,29 @@ export default async function ProductDetailPage({ params }: PageProps) {
                 </span>
               </div>
             </div>
+
+            {specificationRows.length > 0 && (
+              <div className="mb-6 border border-gray-200 rounded-xl overflow-hidden bg-slate-50/70">
+                <div className="px-4 py-2.5 bg-indigo-50/70 border-b border-gray-200">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-navy-ink">
+                    Product Specifications &amp; Details
+                  </h2>
+                </div>
+                <dl className="divide-y divide-gray-200 text-xs sm:text-sm">
+                  {specificationRows.map((row) => (
+                    <div
+                      key={row.label}
+                      className="px-4 py-2 grid grid-cols-2 gap-3"
+                    >
+                      <dt className="font-semibold text-gray-600">{row.label}</dt>
+                      <dd className="text-gray-900 font-medium break-words">
+                        {row.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
           </div>
 
           <div className="space-y-4">

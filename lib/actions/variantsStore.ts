@@ -79,6 +79,28 @@ export async function saveBulkProductVariants(
   }
 }
 
+export async function removeVariantsEntries(productIds: string[]): Promise<void> {
+  if (!hasAdminEnv() || productIds.length === 0) return;
+  try {
+    const current = await getProductVariantsMap();
+    let changed = false;
+    const next = { ...current };
+    for (const id of productIds) {
+      if (id in next) {
+        delete next[id];
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const adminSupabase = createAdminClient();
+    await adminSupabase
+      .from('settings')
+      .upsert({ key: VARIANTS_SETTINGS_KEY, value: next }, { onConflict: 'key' });
+  } catch {
+    // Non-blocking fallback
+  }
+}
+
 export function attachVariantsToProducts<T extends Product>(
   products: T[],
   variantsMap: Record<string, ProductVariantOptions>
