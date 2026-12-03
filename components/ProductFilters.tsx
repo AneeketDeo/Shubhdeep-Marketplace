@@ -219,7 +219,9 @@ export function ProductFilters({
 
         <button
           type="submit"
-          className="col-span-1 sm:col-span-1 w-full sm:w-auto px-4 py-2 rounded-xl bg-indigo-900 text-white text-sm font-semibold hover:bg-indigo-800 transition"
+          className={`${
+            hasActiveFilters ? 'col-span-1' : 'col-span-2'
+          } sm:col-span-1 w-full sm:w-auto px-4 py-2 rounded-xl bg-indigo-900 text-white text-sm font-semibold hover:bg-indigo-800 transition`}
         >
           Apply
         </button>

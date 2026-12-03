@@ -78,15 +78,15 @@ export default async function Home() {
 
             {/* Quick Category Pills */}
             {categories.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mr-1">
+              <div className="flex items-center gap-2 pt-1 overflow-x-auto no-scrollbar whitespace-nowrap -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mr-1 shrink-0">
                   Popular:
                 </span>
                 {categories.slice(0, 5).map((cat) => (
                   <Link
                     key={cat.id}
                     href={`/category/${cat.id}`}
-                    className="px-3 py-1.5 rounded-full bg-white border border-gray-200 hover:border-indigo-300 text-xs font-semibold text-navy-ink hover:text-primary-container transition shadow-sm"
+                    className="px-3 py-1.5 rounded-full bg-white border border-gray-200 hover:border-indigo-300 text-xs font-semibold text-navy-ink hover:text-primary-container transition shadow-sm shrink-0"
                   >
                     {cat.name}
                   </Link>
@@ -211,12 +211,12 @@ export default async function Home() {
               View All Categories &rarr;
             </Link>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+          <div className="flex overflow-x-auto no-scrollbar snap-x snap-mandatory gap-3 -mx-4 px-4 pb-1 sm:mx-0 sm:px-0 sm:pb-0 sm:grid sm:grid-cols-3 lg:grid-cols-5 sm:gap-4 sm:overflow-visible">
             {categories.map((category) => (
               <Link
                 key={category.id}
                 href={`/category/${category.id}`}
-                className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 hover:shadow-card-hover hover:border-indigo-300 transition-all text-center group shadow-card"
+                className="shrink-0 w-36 sm:w-auto snap-start bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 hover:shadow-card-hover hover:border-indigo-300 transition-all text-center group shadow-card"
               >
                 <div className="w-11 h-11 mx-auto mb-3 rounded-xl bg-indigo-50 text-primary-container flex items-center justify-center group-hover:bg-primary-container group-hover:text-white transition">
                   <BookOpen className="h-5 w-5" />

@@ -206,9 +206,9 @@ export function Navbar({ categories = [] }: NavbarProps) {
     <header className="sticky top-0 z-50 w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-gray-900 dark:text-slate-100 border-b border-gray-200 dark:border-slate-800 shadow-[0_1px_8px_rgba(0,0,0,0.04)] transition-colors">
       {/* Main Row: Brand + Stitch Omni-Search + Right Utility Cluster with Profile Button */}
       <div className="container mx-auto px-4">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 py-3 md:py-3.5">
+        <div className="flex flex-wrap md:flex-nowrap items-center justify-between gap-x-2 gap-y-2.5 sm:gap-3 py-2.5 md:py-3.5">
           {/* Brand Logo */}
-          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 group shrink-0">
+          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 group min-w-0 flex-1 md:flex-none md:shrink-0">
             <div className="relative h-9 w-9 sm:h-11 sm:w-11 rounded-xl overflow-hidden border border-indigo-200 dark:border-slate-700 bg-black flex-shrink-0 shadow-sm">
               <Image
                 src="/logo.jpg"
@@ -218,11 +218,11 @@ export function Navbar({ categories = [] }: NavbarProps) {
                 priority
               />
             </div>
-            <div className="leading-tight">
-              <span className="text-base sm:text-lg md:text-xl font-extrabold tracking-tight text-primary-deep dark:text-white group-hover:text-primary-container dark:group-hover:text-amber-300 transition block">
+            <div className="leading-tight min-w-0">
+              <span className="text-base sm:text-lg md:text-xl font-extrabold tracking-tight text-primary-deep dark:text-white group-hover:text-primary-container dark:group-hover:text-amber-300 transition block truncate">
                 Shubhdeep
               </span>
-              <span className="block text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-amber-ink dark:text-amber-400">
+              <span className="block truncate text-[9px] sm:text-[10px] font-semibold uppercase tracking-normal sm:tracking-wider text-amber-ink dark:text-amber-400">
                 Academic &amp; Stationery
               </span>
             </div>
@@ -344,11 +344,11 @@ export function Navbar({ categories = [] }: NavbarProps) {
           </form>
 
           {/* Right Action Cluster + Rightmost User Profile Button */}
-          <div className="order-2 md:order-3 flex items-center gap-2 sm:gap-2.5 text-sm font-medium shrink-0">
+          <div className="order-2 md:order-3 flex items-center gap-1.5 sm:gap-2.5 text-sm font-medium shrink-0">
             {user && isAdmin && (
               <Link
                 href="/admin/products"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900 text-xs font-semibold transition"
+                className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900 text-xs font-semibold transition"
               >
                 <ShieldCheck className="h-4 w-4" />
                 <span className="hidden sm:inline">Admin</span>
@@ -359,7 +359,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
             <Link
               href="/wishlist"
               aria-label="Wishlist"
-              className="relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-slate-600 hover:text-rose-600 transition bg-white dark:bg-slate-800"
+              className="relative inline-flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-1.5 rounded-xl border border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-slate-600 hover:text-rose-600 transition bg-white dark:bg-slate-800"
             >
               <Heart
                 className={`h-4 w-4 ${
@@ -382,7 +382,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
                   ? `Shopping cart with ${itemCount} item${itemCount === 1 ? '' : 's'}`
                   : 'Shopping cart'
               }
-              className="relative inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#eaedff] dark:bg-slate-800 hover:bg-[#e2e7ff] dark:hover:bg-slate-700 text-primary-deep dark:text-white border border-indigo-200/70 dark:border-slate-700 transition"
+              className="relative inline-flex items-center gap-2 p-2 sm:px-3 sm:py-1.5 rounded-xl bg-[#eaedff] dark:bg-slate-800 hover:bg-[#e2e7ff] dark:hover:bg-slate-700 text-primary-deep dark:text-white border border-indigo-200/70 dark:border-slate-700 transition"
             >
               <ShoppingBag className="h-4 w-4 flex-shrink-0" />
               <div className="hidden sm:flex flex-col text-left leading-tight">
@@ -417,7 +417,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
                 aria-label="User profile menu"
                 aria-haspopup="menu"
                 aria-expanded={showProfileMenu}
-                className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-full border border-indigo-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#f2f3ff] dark:hover:bg-slate-700 transition shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="inline-flex items-center gap-1 sm:gap-1.5 p-0.5 pr-1.5 sm:p-1 sm:pr-2 rounded-full border border-indigo-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#f2f3ff] dark:hover:bg-slate-700 transition shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -437,7 +437,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
                 <div
                   role="menu"
                   aria-label="User account navigation"
-                  className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-2xl overflow-hidden z-50"
+                  className="absolute right-0 mt-2 w-[min(18rem,calc(100vw-2rem))] bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-2xl overflow-hidden z-50"
                 >
                   {/* Profile Header */}
                   <div className="px-4 py-3 bg-[#f2f3ff]/80 dark:bg-slate-800/80 border-b border-gray-100 dark:border-slate-800 flex items-center gap-3">
@@ -574,7 +574,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
       {/* Stitch Secondary Category & Pathway Ribbon */}
       <nav
         aria-label="Primary categories"
-        className="w-full bg-white/95 dark:bg-slate-900/95 border-t border-gray-100 dark:border-slate-800 overflow-x-auto"
+        className="w-full bg-white/95 dark:bg-slate-900/95 border-t border-gray-100 dark:border-slate-800 overflow-x-auto no-scrollbar"
       >
         <div className="container mx-auto px-4 py-2 flex items-center justify-between gap-2 text-nowrap text-xs sm:text-sm">
           <div className="flex items-center gap-1.5">

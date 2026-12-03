@@ -219,7 +219,7 @@ export function Footer() {
         {/* Bottom Copyright, Compact Legal Bar & Back to Top */}
         <div className="border-t border-slate-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-400">
           <p>&copy; {new Date().getFullYear()} Shubhdeep Enterprises. All rights reserved.</p>
-          <div className="flex flex-wrap items-center justify-center gap-4">
+          <div className="w-full md:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center sm:justify-center gap-x-4 gap-y-2.5 text-left sm:text-center">
             <Link href="/privacy" className="hover:text-white hover:underline transition">
               Privacy Policy
             </Link>
@@ -235,7 +235,9 @@ export function Footer() {
             <Link href="/security" className="hover:text-white hover:underline transition">
               Trust &amp; Security
             </Link>
-            <BackToTopButton />
+            <div className="col-span-2 sm:col-span-1 pt-1 sm:pt-0">
+              <BackToTopButton />
+            </div>
           </div>
         </div>
       </div>

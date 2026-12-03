@@ -52,10 +52,10 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
         </div>
 
         {/* Category quick pills */}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap w-full sm:w-auto sm:flex-wrap pb-1 sm:pb-0">
           <Link
             href="/category/all"
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition shrink-0 ${
               id === 'all'
                 ? 'bg-indigo-900 text-white border-indigo-900'
                 : 'bg-white text-gray-800 border-gray-200 hover:border-indigo-400'
@@ -67,7 +67,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
             <Link
               key={cat.id}
               href={`/category/${cat.id}`}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition shrink-0 ${
                 id === cat.id
                   ? 'bg-indigo-900 text-white border-indigo-900'
                   : 'bg-white text-gray-800 border-gray-200 hover:border-indigo-400'

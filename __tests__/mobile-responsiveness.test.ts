@@ -10,6 +10,7 @@ describe('Mobile Responsiveness & Touch Layout Invariants', () => {
     );
     expect(css).toContain('overflow-x: clip;');
     expect(css).toContain('touch-action: manipulation;');
+    expect(css).toContain('.no-scrollbar');
   });
 
   it('positions floating toast alerts within mobile viewport bounds', () => {
@@ -69,7 +70,8 @@ describe('Mobile Responsiveness & Touch Layout Invariants', () => {
       'utf8'
     );
 
-    expect(navbarSrc).toContain('max-w-[calc(100vw-2rem)]');
+    expect(navbarSrc).toContain('w-[min(18rem,calc(100vw-2rem))]');
+    expect(navbarSrc).toContain('flex-wrap md:flex-nowrap');
     expect(filtersSrc).toContain('grid grid-cols-2 sm:flex sm:flex-wrap');
     expect(cartSrc).toContain('h-9 w-9 flex items-center justify-center');
     expect(gallerySrc).toContain('Tap image to open zoomable gallery view');

@@ -34,17 +34,17 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   return (
     <div className="container mx-auto px-4 py-8">
-      <div className="text-sm mb-6 flex items-center gap-2 text-slate-600 dark:text-slate-300">
-        <Link href="/" className="hover:underline">
+      <div className="text-sm mb-6 flex items-center gap-2 text-slate-600 dark:text-slate-300 overflow-x-auto no-scrollbar whitespace-nowrap pb-1">
+        <Link href="/" className="hover:underline shrink-0">
           Home
         </Link>
-        <span>/</span>
+        <span className="shrink-0">/</span>
         {product.category ? (
           <>
-            <Link href={`/category/${product.category.id}`} className="hover:underline">
+            <Link href={`/category/${product.category.id}`} className="hover:underline shrink-0">
               {product.category.name}
             </Link>
-            <span>/</span>
+            <span className="shrink-0">/</span>
           </>
         ) : null}
         <span className="font-medium truncate">{product.title}</span>

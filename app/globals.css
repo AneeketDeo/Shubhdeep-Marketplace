@@ -66,4 +66,11 @@ textarea::placeholder {
   .shadow-card-hover {
     box-shadow: 0 10px 15px -3px rgba(49, 46, 129, 0.08), 0 4px 6px -4px rgba(49, 46, 129, 0.04);
   }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
