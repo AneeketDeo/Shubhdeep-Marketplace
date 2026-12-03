@@ -2,7 +2,7 @@ import { getProductById, getRelatedProducts, getDiscountPercentage } from '@/lib
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ShieldCheck, Truck, RotateCcw } from 'lucide-react';
-import { SafeProductImage } from '@/components/SafeProductImage';
+import { ProductImageGallery } from '@/components/ProductImageGallery';
 import { AddToCartButton } from '@/components/AddToCartButton';
 import { WishlistToggleButton } from '@/components/WishlistToggleButton';
 import { ProductReviews } from '@/components/ProductReviews';
@@ -51,38 +51,13 @@ export default async function ProductDetailPage({ params }: PageProps) {
       </div>
 
       <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 md:p-8 shadow-card grid grid-cols-1 md:grid-cols-2 gap-8 mb-10">
-        {/* Product Images */}
-        <div className="space-y-4">
-          <div className="relative h-96 w-full bg-slate-50 border border-gray-100 rounded-2xl overflow-hidden">
-            <SafeProductImage
-              src={product.images?.[0]}
-              alt={product.title}
-              className="object-contain p-4"
-              priority
-            />
-            {hasDiscount && (
-              <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-bold px-3 py-1 rounded-full">
-                {discountPct}% OFF
-              </span>
-            )}
-          </div>
-          {product.images && product.images.length > 1 && (
-            <div className="grid grid-cols-3 gap-4">
-              {product.images.slice(1, 4).map((image, idx) => (
-                <div
-                  key={idx}
-                  className="relative h-24 w-full bg-slate-50 rounded-xl overflow-hidden border border-gray-200"
-                >
-                  <SafeProductImage
-                    src={image}
-                    alt={`${product.title} ${idx + 2}`}
-                    className="object-contain p-1.5"
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        {/* Interactive Amazon-Style Product Image Gallery & Zoom */}
+        <ProductImageGallery
+          images={product.images}
+          title={product.title}
+          discountPct={discountPct}
+          hasDiscount={Boolean(hasDiscount)}
+        />
 
         {/* Product Info */}
         <div className="flex flex-col justify-between space-y-6">

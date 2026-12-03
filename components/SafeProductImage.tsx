@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 type SafeProductImageProps = {
   src?: string | null;
@@ -30,6 +30,10 @@ export function SafeProductImage({
 }: SafeProductImageProps) {
   const initialSrc = resolveProductImageSrc(src);
   const [imgSrc, setImgSrc] = useState(initialSrc);
+
+  useEffect(() => {
+    setImgSrc(resolveProductImageSrc(src));
+  }, [src]);
 
   return (
     <Image
