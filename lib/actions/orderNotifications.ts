@@ -6,6 +6,7 @@ import {
   buildOrderNotificationEmail,
 } from '@/lib/utils/orderEmails';
 import { isStrictValidEmail } from '@/lib/utils/validation';
+import { sendTransactionalEmail } from '@/lib/utils/emailTransport';
 
 export type DispatchOrderEmailParams = {
   event: OrderEmailEvent;
@@ -70,7 +71,13 @@ async function resolveRecipientEmail(
 
 export async function sendOrderLifecycleEmail(
   params: DispatchOrderEmailParams
-): Promise<{ sent: boolean; skipped?: string; error?: string; recipient?: string }> {
+): Promise<{
+  sent: boolean;
+  provider?: 'gmail' | 'resend';
+  skipped?: string;
+  error?: string;
+  recipient?: string;
+}> {
   const requestId = createRequestId();
 
   try {
@@ -106,13 +113,20 @@ export async function sendOrderLifecycleEmail(
       cancelledBy: params.cancelledBy,
     });
 
-    const resendKey = process.env.RESEND_API_KEY?.trim();
-    if (!resendKey || resendKey.startsWith('your_')) {
+    const result = await sendTransactionalEmail({
+      to: recipient,
+      replyTo: 'shubhdeepenterprise@gmail.com',
+      subject: emailContent.subject,
+      text: emailContent.text,
+      html: emailContent.html,
+    });
+
+    if (result.skipped === 'no_provider_configured') {
       await logAppEvent({
         level: 'info',
         category: 'order',
         event: 'order.email_simulated',
-        message: `Order ${params.orderId.slice(0, 8)} ${params.event} notification logged (RESEND_API_KEY unset)`,
+        message: `Order ${params.orderId.slice(0, 8)} ${params.event} notification logged (no email transport configured)`,
         requestId,
         actorEmail: recipient,
         metadata: {
@@ -122,58 +136,39 @@ export async function sendOrderLifecycleEmail(
           hasCancellationComment: Boolean(params.cancellationComment),
         },
       });
-      return { sent: false, skipped: 'resend_not_configured', recipient };
+      return { sent: false, skipped: 'no_provider_configured', recipient };
     }
 
-    const fromAddress =
-      process.env.CONTACT_FROM_EMAIL ||
-      'Shubhdeep Marketplace <onboarding@resend.dev>';
-
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromAddress,
-        to: [recipient],
-        reply_to: 'shubhdeepenterprise@gmail.com',
-        subject: emailContent.subject,
-        text: emailContent.text,
-        html: emailContent.html,
-      }),
-    });
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
+    if (!result.sent) {
       await logAppEvent({
         level: 'warn',
         category: 'order',
         event: 'order.email_failed',
-        message: `Failed sending ${params.event} email for order ${params.orderId.slice(0, 8)} (${res.status})`,
+        message: `Failed sending ${params.event} email for order ${params.orderId.slice(0, 8)}: ${result.error || 'Unknown error'}`,
         requestId,
         actorEmail: recipient,
-        metadata: { status: res.status, detail: errBody.slice(0, 200) },
+        metadata: { provider: result.provider, detail: result.error },
       });
-      return { sent: false, error: `HTTP ${res.status}`, recipient };
+      return { sent: false, provider: result.provider, error: result.error, recipient };
     }
 
     await logAppEvent({
       level: 'info',
       category: 'order',
       event: `order.email_${params.event}_sent`,
-      message: `Sent ${params.event} email to ${recipient} for order ${params.orderId.slice(0, 8)}`,
+      message: `Sent ${params.event} email via ${result.provider} to ${recipient} for order ${params.orderId.slice(0, 8)}`,
       requestId,
       actorEmail: recipient,
       metadata: {
         orderId: params.orderId,
         emailEvent: params.event,
+        provider: result.provider,
+        fallbackUsed: result.fallbackUsed,
         hasCancellationComment: Boolean(params.cancellationComment),
       },
     });
 
-    return { sent: true, recipient };
+    return { sent: true, provider: result.provider, recipient };
   } catch (err: unknown) {
     const message =
       err instanceof Error ? err.message : 'Unexpected email delivery error';

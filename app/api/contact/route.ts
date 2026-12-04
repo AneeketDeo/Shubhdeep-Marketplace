@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isStrictValidEmail } from '@/lib/utils/validation';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createRequestId, logAppEvent } from '@/lib/utils/logger';
+import { sendTransactionalEmail } from '@/lib/utils/emailTransport';
 
 const STORE_EMAIL = 'shubhdeepenterprise@gmail.com';
 
@@ -50,56 +51,44 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const resendKey = process.env.RESEND_API_KEY;
-    if (resendKey) {
-      const fromAddress =
-        process.env.CONTACT_FROM_EMAIL || 'Shubhdeep Marketplace <onboarding@resend.dev>';
+    const emailResult = await sendTransactionalEmail({
+      to: STORE_EMAIL,
+      replyTo: email,
+      subject: `New Store Inquiry from ${name}`,
+      text: `Name: ${name}\nEmail: ${email}\n\nMessage:\n${message}`,
+    });
 
-      const resendRes = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [STORE_EMAIL],
-          reply_to: email,
-          subject: `New Store Inquiry from ${name}`,
-          text: `Name: ${name}\nEmail: ${email}\n\nMessage:\n${message}`,
-        }),
-      });
-
-      if (!resendRes.ok) {
-        const errText = await resendRes.text();
-        await logAppEvent({
-          level: 'error',
-          category: 'contact',
-          event: 'contact.resend_failed',
-          message: `Resend email failed (${resendRes.status})`,
-          requestId: createRequestId(),
-          metadata: { status: resendRes.status },
-        });
-        return NextResponse.json(
-          { ok: false, error: `Email delivery failed: ${errText}` },
-          { status: 502 }
-        );
-      }
-
+    if (emailResult.sent) {
       await logAppEvent({
         level: 'info',
         category: 'contact',
         event: 'contact.email_sent',
-        message: 'Contact inquiry delivered via email',
+        message: `Contact inquiry delivered via ${emailResult.provider}`,
         requestId: createRequestId(),
         actorEmail: email,
+        metadata: { provider: emailResult.provider, fallbackUsed: emailResult.fallbackUsed },
       });
 
       return NextResponse.json({
         ok: true,
         deliveredViaEmail: true,
+        provider: emailResult.provider,
         recipient: STORE_EMAIL,
       });
+    }
+
+    if (emailResult.error && emailResult.skipped !== 'no_provider_configured') {
+      await logAppEvent({
+        level: 'error',
+        category: 'contact',
+        event: 'contact.email_failed',
+        message: `Email delivery failed: ${emailResult.error}`,
+        requestId: createRequestId(),
+      });
+      return NextResponse.json(
+        { ok: false, error: `Email delivery failed: ${emailResult.error}` },
+        { status: 502 }
+      );
     }
 
     await logAppEvent({
