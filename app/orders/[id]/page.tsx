@@ -147,16 +147,60 @@ export default async function OrderDetailPage({ params }: PageProps) {
       </div>
 
       {/* Status Timeline */}
-      <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm">
-        <h2 className="text-xl font-semibold mb-4 text-gray-900">Order Status</h2>
+      <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-6 shadow-sm space-y-5">
+        <h2 className="text-xl font-semibold text-gray-900">Order Status &amp; Tracking</h2>
+
+        {(order.courier_partner ||
+          order.tracking_number ||
+          order.tracking_url ||
+          order.estimated_delivery) &&
+          order.status !== 'cancelled' && (
+            <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 space-y-1.5 text-sm">
+              <p className="font-bold text-indigo-950">Shipment Tracking Details</p>
+              {order.courier_partner && (
+                <p className="text-gray-800">
+                  <strong>Courier Partner:</strong> {order.courier_partner}
+                </p>
+              )}
+              {order.tracking_number && (
+                <p className="text-gray-800">
+                  <strong>Tracking Number:</strong>{' '}
+                  <span className="font-mono font-semibold">{order.tracking_number}</span>
+                </p>
+              )}
+              {order.estimated_delivery && (
+                <p className="text-gray-800">
+                  <strong>Estimated Delivery:</strong> {order.estimated_delivery}
+                </p>
+              )}
+              {order.tracking_url && (
+                <p className="pt-1">
+                  <a
+                    href={order.tracking_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block font-semibold text-indigo-800 hover:underline"
+                  >
+                    Track Shipment Online &rarr;
+                  </a>
+                </p>
+              )}
+            </div>
+          )}
+
         {order.status === 'cancelled' ? (
-          <div className="flex items-center gap-3 text-red-700 bg-red-50 border border-red-200 rounded-xl p-4">
-            <div className="h-3 w-3 rounded-full bg-red-600" />
-            <div>
+          <div className="flex items-start gap-3 text-red-700 bg-red-50 border border-red-200 rounded-xl p-4">
+            <div className="h-3 w-3 rounded-full bg-red-600 mt-1.5 shrink-0" />
+            <div className="space-y-1">
               <p className="font-semibold">Order Cancelled</p>
               <p className="text-sm text-red-600">
                 This order has been cancelled and product stock has been restored.
               </p>
+              {order.cancellation_comment && (
+                <p className="text-sm text-red-900 bg-white/80 border border-red-200 rounded-lg px-3 py-2 mt-2">
+                  <strong>Note from Store:</strong> {order.cancellation_comment}
+                </p>
+              )}
             </div>
           </div>
         ) : (

@@ -1,14 +1,26 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { assertAdmin, getCurrentUser, isAdminEmail } from '@/lib/actions/auth';
-import { Order, OrderStatus, Address } from '@/lib/types/database';
+import { Order, OrderStatus, Address, PaymentStatus } from '@/lib/types/database';
 import { verifyRazorpaySignature } from '@/lib/utils/razorpay';
 import { calculatePlanBillingTotal } from '@/lib/utils/billing';
 import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 import { calculateShippingCost } from '@/lib/utils/shipping';
+import {
+  attachOrderMeta,
+  getOrderMetaMap,
+  upsertOrderMeta,
+} from '@/lib/actions/orderMetaStore';
+import {
+  appendStatusTimeline,
+  sanitizeCancellationComment,
+  sanitizeShortText,
+  sanitizeTrackingUrl,
+} from '@/lib/utils/orderManagement';
+import { sendOrderLifecycleEmail } from '@/lib/actions/orderNotifications';
 
 export async function getUserPriorOrderCount(
   userId: string,
@@ -167,7 +179,7 @@ export async function createOrder(data: {
     const productIds = Array.from(quantityByProduct.keys());
     const { data: dbProducts, error: productsError } = await adminSupabase
       .from('products')
-      .select('id, title, price, stock')
+      .select('id, title, price, stock, is_active')
       .in('id', productIds);
 
     if (productsError) {
@@ -181,6 +193,12 @@ export async function createOrder(data: {
       const product = productMap.get(productId);
       if (!product) {
         return { orderId: '', error: 'One or more products in your cart no longer exist' };
+      }
+      if ((product as { is_active?: boolean }).is_active === false) {
+        return {
+          orderId: '',
+          error: `"${product.title}" is currently unavailable`,
+        };
       }
       if (product.stock < quantity) {
         return {
@@ -260,23 +278,88 @@ export async function createOrder(data: {
       return { orderId: '', error: itemsError.message };
     }
 
-    const decremented: Array<{ product_id: string; quantity: number }> = [];
-    for (const item of verifiedItems) {
-      const { error: stockError } = await adminSupabase.rpc('decrement_stock', {
+    let batchHandled = false;
+    if (verifiedItems.length > 1) {
+      const batchPayload = verifiedItems.map((item) => ({
         product_id: item.productId,
         quantity: item.quantity,
+      }));
+      const { error: batchError } = await adminSupabase.rpc('place_order_stock_batch', {
+        p_order_id: orderData.id,
+        p_items: batchPayload,
       });
 
-      if (stockError) {
-        await restoreOrderStock(adminSupabase, decremented);
-        await adminSupabase.from('orders').delete().eq('id', orderData.id);
-        await adminSupabase.from('addresses').delete().eq('id', addressData.id);
-        return { orderId: '', error: stockError.message || 'Insufficient stock' };
-      }
+      if (!batchError) {
+        batchHandled = true;
+      } else {
+        const msg = (batchError.message || '').toLowerCase();
+        const missingRpc =
+          batchError.code === '42883' ||
+          batchError.code === 'PGRST202' ||
+          msg.includes('could not find the function') ||
+          msg.includes('does not exist');
 
-      decremented.push({ product_id: item.productId, quantity: item.quantity });
+        if (!missingRpc) {
+          await adminSupabase.from('orders').delete().eq('id', orderData.id);
+          await adminSupabase.from('addresses').delete().eq('id', addressData.id);
+          return { orderId: '', error: batchError.message || 'Insufficient stock' };
+        }
+      }
     }
 
+    if (!batchHandled) {
+      const decremented: Array<{ product_id: string; quantity: number }> = [];
+      for (const item of verifiedItems) {
+        const { error: stockError } = await adminSupabase.rpc('decrement_stock', {
+          product_id: item.productId,
+          quantity: item.quantity,
+        });
+
+        if (stockError) {
+          await restoreOrderStock(adminSupabase, decremented);
+          await adminSupabase.from('orders').delete().eq('id', orderData.id);
+          await adminSupabase.from('addresses').delete().eq('id', addressData.id);
+          return { orderId: '', error: stockError.message || 'Insufficient stock' };
+        }
+
+        decremented.push({ product_id: item.productId, quantity: item.quantity });
+      }
+    }
+
+    const addressLine = [
+      data.address.address_line,
+      data.address.city,
+      data.address.state,
+      data.address.pincode,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    await upsertOrderMeta(orderData.id, {
+      customer_email: user.email || null,
+      status_history: appendStatusTimeline([], 'confirmed', user.email || effectiveUserId),
+    });
+
+    await sendOrderLifecycleEmail({
+      event: 'confirmed',
+      orderId: orderData.id,
+      userId: effectiveUserId,
+      recipientEmail: user.email,
+      customerName: data.address.full_name,
+      totalAmount,
+      paymentMethodLabel:
+        data.paymentMethod === 'razorpay' ? 'Paid Online (Razorpay)' : 'Cash on Delivery',
+      items: verifiedItems.map((v) => ({
+        title: productMap.get(v.productId)?.title || 'Stationery Item',
+        quantity: v.quantity,
+        price: v.price,
+      })),
+      shippingAddressText: addressLine,
+    });
+
+    if (typeof revalidateTag === 'function') {
+      revalidateTag('products', 'max');
+    }
     revalidatePath('/orders');
     revalidatePath(`/orders/${orderData.id}`);
     revalidatePath('/admin/orders');
@@ -342,7 +425,9 @@ export async function getUserOrders(userId: string): Promise<Order[]> {
     return [];
   }
 
-  return data || [];
+  const rawOrders = data || [];
+  const metaMap = await getOrderMetaMap();
+  return attachOrderMeta(rawOrders, metaMap);
 }
 
 export async function getOrderById(
@@ -389,7 +474,8 @@ export async function getOrderById(
     return null;
   }
 
-  return data;
+  const metaMap = await getOrderMetaMap();
+  return attachOrderMeta([data], metaMap)[0];
 }
 
 export async function getAllOrders(): Promise<Order[]> {
@@ -405,15 +491,54 @@ export async function getAllOrders(): Promise<Order[]> {
     return [];
   }
 
-  return data || [];
+  const rawOrders = data || [];
+  const metaMap = await getOrderMetaMap();
+  return attachOrderMeta(rawOrders, metaMap);
+}
+
+export type UpdateOrderStatusOptions = {
+  cancellationComment?: string | null;
+  courierPartner?: string | null;
+  trackingNumber?: string | null;
+  trackingUrl?: string | null;
+  estimatedDelivery?: string | null;
+  paymentStatus?: PaymentStatus;
+  adminNotes?: string | null;
+};
+
+type HydratedOrderRow = {
+  id: string;
+  user_id?: string;
+  status: OrderStatus;
+  payment_status?: PaymentStatus;
+  total_amount?: number;
+  address?: Address | null;
+  order_items?: Array<{
+    product_id: string;
+    quantity: number;
+    price?: number;
+    product?: { title?: string } | null;
+  }>;
+};
+
+function formatAddressForEmail(addr?: Address | null): string | null {
+  if (!addr) return null;
+  const parts = [
+    addr.address_line,
+    addr.city,
+    addr.state && addr.pincode ? `${addr.state} - ${addr.pincode}` : addr.state || addr.pincode,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 export async function updateOrderStatus(
   orderId: string,
-  status: OrderStatus
-): Promise<{ success: boolean; error?: string }> {
+  status: OrderStatus,
+  options?: UpdateOrderStatusOptions
+): Promise<{ success: boolean; error?: string; emailSent?: boolean }> {
+  let adminUser: { email?: string | null } | null = null;
   try {
-    await assertAdmin();
+    adminUser = await assertAdmin();
   } catch (err: any) {
     return { success: false, error: err.message || 'Unauthorized' };
   }
@@ -421,7 +546,9 @@ export async function updateOrderStatus(
   const adminSupabase = createAdminClient();
   const { data: existingOrder, error: fetchError } = await adminSupabase
     .from('orders')
-    .select('id, status, order_items(product_id, quantity)')
+    .select(
+      'id, user_id, status, payment_status, total_amount, address:addresses(*), order_items(product_id, quantity, price, product:products(title))'
+    )
     .eq('id', orderId)
     .single();
 
@@ -429,13 +556,20 @@ export async function updateOrderStatus(
     return { success: false, error: fetchError?.message || 'Order not found' };
   }
 
-  if (existingOrder.status === 'cancelled' && status !== 'cancelled') {
+  const typedOrder = existingOrder as unknown as HydratedOrderRow;
+
+  if (typedOrder.status === 'cancelled' && status !== 'cancelled') {
     return { success: false, error: 'Cannot reactivate a cancelled order' };
+  }
+
+  const updatePayload: Record<string, unknown> = { status };
+  if (options?.paymentStatus === 'paid' || options?.paymentStatus === 'cod') {
+    updatePayload.payment_status = options.paymentStatus;
   }
 
   const { error } = await adminSupabase
     .from('orders')
-    .update({ status })
+    .update(updatePayload)
     .eq('id', orderId);
 
   if (error) {
@@ -449,11 +583,78 @@ export async function updateOrderStatus(
     return { success: false, error: error.message };
   }
 
-  if (status === 'cancelled' && existingOrder.status !== 'cancelled') {
+  if (status === 'cancelled' && typedOrder.status !== 'cancelled') {
     await restoreOrderStock(
       adminSupabase,
-      (existingOrder.order_items || []) as Array<{ product_id: string; quantity: number }>
+      (typedOrder.order_items || []) as Array<{ product_id: string; quantity: number }>
     );
+  }
+
+  const cleanComment = sanitizeCancellationComment(options?.cancellationComment);
+  const existingMetaMap = await getOrderMetaMap();
+  const prevMeta = existingMetaMap[orderId];
+
+  const nextMeta = await upsertOrderMeta(orderId, {
+    ...(options?.courierPartner !== undefined
+      ? { courier_partner: sanitizeShortText(options.courierPartner, 80) }
+      : {}),
+    ...(options?.trackingNumber !== undefined
+      ? { tracking_number: sanitizeShortText(options.trackingNumber, 80) }
+      : {}),
+    ...(options?.trackingUrl !== undefined
+      ? { tracking_url: sanitizeTrackingUrl(options.trackingUrl) }
+      : {}),
+    ...(options?.estimatedDelivery !== undefined
+      ? { estimated_delivery: sanitizeShortText(options.estimatedDelivery, 80) }
+      : {}),
+    ...(options?.adminNotes !== undefined
+      ? { admin_notes: sanitizeCancellationComment(options.adminNotes) }
+      : {}),
+    ...(status === 'cancelled'
+      ? {
+          cancellation_comment: cleanComment ?? prevMeta?.cancellation_comment ?? null,
+          cancelled_by: 'admin',
+          cancelled_at: new Date().toISOString(),
+        }
+      : {}),
+    status_history: appendStatusTimeline(
+      prevMeta?.status_history,
+      status,
+      adminUser?.email || 'admin',
+      status === 'cancelled' ? cleanComment : undefined
+    ),
+  });
+
+  let emailSent = false;
+  if (
+    (status === 'shipped' || status === 'delivered' || status === 'cancelled') &&
+    status !== typedOrder.status
+  ) {
+    const emailRes = await sendOrderLifecycleEmail({
+      event: status,
+      orderId,
+      userId: typedOrder.user_id,
+      recipientEmail: nextMeta?.customer_email || prevMeta?.customer_email,
+      customerName: typedOrder.address?.full_name,
+      totalAmount: Number(typedOrder.total_amount || 0),
+      paymentMethodLabel:
+        (options?.paymentStatus || typedOrder.payment_status) === 'paid'
+          ? 'Paid Online'
+          : 'Cash on Delivery',
+      items: (typedOrder.order_items || []).map((item) => ({
+        title: item.product?.title || `Item ${item.product_id.slice(0, 8)}`,
+        quantity: item.quantity,
+        price: Number(item.price || 0),
+      })),
+      shippingAddressText: formatAddressForEmail(typedOrder.address),
+      courierPartner: nextMeta?.courier_partner ?? prevMeta?.courier_partner,
+      trackingNumber: nextMeta?.tracking_number ?? prevMeta?.tracking_number,
+      trackingUrl: nextMeta?.tracking_url ?? prevMeta?.tracking_url,
+      estimatedDelivery: nextMeta?.estimated_delivery ?? prevMeta?.estimated_delivery,
+      cancellationComment: status === 'cancelled' ? cleanComment : null,
+      cancelledBy: status === 'cancelled' ? 'admin' : null,
+    });
+    emailSent = emailRes.sent;
   }
 
   revalidatePath('/admin/orders');
@@ -463,11 +664,54 @@ export async function updateOrderStatus(
   revalidatePath('/');
   revalidatePath('/category/all');
 
+  return emailSent ? { success: true, emailSent: true } : { success: true };
+}
+
+export async function updateOrderFulfillmentDetails(
+  orderId: string,
+  details: {
+    courierPartner?: string | null;
+    trackingNumber?: string | null;
+    trackingUrl?: string | null;
+    estimatedDelivery?: string | null;
+    adminNotes?: string | null;
+    paymentStatus?: PaymentStatus;
+  }
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await assertAdmin();
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Unauthorized' };
+  }
+
+  const adminSupabase = createAdminClient();
+  if (details.paymentStatus === 'paid' || details.paymentStatus === 'cod') {
+    const { error } = await adminSupabase
+      .from('orders')
+      .update({ payment_status: details.paymentStatus })
+      .eq('id', orderId);
+    if (error) {
+      return { success: false, error: error.message };
+    }
+  }
+
+  await upsertOrderMeta(orderId, {
+    courier_partner: sanitizeShortText(details.courierPartner, 80),
+    tracking_number: sanitizeShortText(details.trackingNumber, 80),
+    tracking_url: sanitizeTrackingUrl(details.trackingUrl),
+    estimated_delivery: sanitizeShortText(details.estimatedDelivery, 80),
+    admin_notes: sanitizeCancellationComment(details.adminNotes),
+  });
+
+  revalidatePath('/admin/orders');
+  revalidatePath('/orders');
+  revalidatePath(`/orders/${orderId}`);
   return { success: true };
 }
 
 export async function cancelOrder(
-  orderId: string
+  orderId: string,
+  comment?: string | null
 ): Promise<{ success: boolean; error?: string }> {
   const user = await getCurrentUser();
   if (!user) {
@@ -477,7 +721,9 @@ export async function cancelOrder(
   const adminSupabase = createAdminClient();
   const { data: order, error: fetchError } = await adminSupabase
     .from('orders')
-    .select('id, user_id, status, order_items(product_id, quantity)')
+    .select(
+      'id, user_id, status, payment_status, total_amount, address:addresses(*), order_items(product_id, quantity, price, product:products(title))'
+    )
     .eq('id', orderId)
     .single();
 
@@ -485,15 +731,17 @@ export async function cancelOrder(
     return { success: false, error: 'Order not found' };
   }
 
+  const typedOrder = order as unknown as HydratedOrderRow;
+
   const isAdmin = await isAdminEmail(user.email);
-  if (order.user_id !== user.id && !isAdmin) {
+  if (typedOrder.user_id !== user.id && !isAdmin) {
     return { success: false, error: 'Unauthorized to cancel this order' };
   }
 
-  if (order.status !== 'pending') {
+  if (typedOrder.status !== 'pending') {
     return {
       success: false,
-      error: `Only pending orders can be cancelled (current status: ${order.status})`,
+      error: `Only pending orders can be cancelled (current status: ${typedOrder.status})`,
     };
   }
 
@@ -515,8 +763,46 @@ export async function cancelOrder(
 
   await restoreOrderStock(
     adminSupabase,
-    (order.order_items || []) as Array<{ product_id: string; quantity: number }>
+    (typedOrder.order_items || []) as Array<{ product_id: string; quantity: number }>
   );
+
+  const cleanComment = sanitizeCancellationComment(comment);
+  const metaMap = await getOrderMetaMap();
+  const prevMeta = metaMap[orderId];
+
+  const nextMeta = await upsertOrderMeta(orderId, {
+    cancellation_comment: cleanComment,
+    cancelled_by: isAdmin ? 'admin' : 'customer',
+    cancelled_at: new Date().toISOString(),
+    status_history: appendStatusTimeline(
+      prevMeta?.status_history,
+      'cancelled',
+      user.email || user.id,
+      cleanComment
+    ),
+  });
+
+  await sendOrderLifecycleEmail({
+    event: 'cancelled',
+    orderId,
+    userId: typedOrder.user_id,
+    recipientEmail:
+      nextMeta?.customer_email ||
+      prevMeta?.customer_email ||
+      (!isAdmin ? user.email : null),
+    customerName: typedOrder.address?.full_name,
+    totalAmount: Number(typedOrder.total_amount || 0),
+    paymentMethodLabel:
+      typedOrder.payment_status === 'paid' ? 'Paid Online' : 'Cash on Delivery',
+    items: (typedOrder.order_items || []).map((item) => ({
+      title: item.product?.title || `Item ${item.product_id.slice(0, 8)}`,
+      quantity: item.quantity,
+      price: Number(item.price || 0),
+    })),
+    shippingAddressText: formatAddressForEmail(typedOrder.address),
+    cancellationComment: cleanComment,
+    cancelledBy: isAdmin ? 'admin' : 'customer',
+  });
 
   revalidatePath('/orders');
   revalidatePath(`/orders/${orderId}`);
