@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
 
     const [dbCategories, dbProducts] = await Promise.all([
       categories.length === 0 ? getCategories() : Promise.resolve(categories),
-      getProducts({ includeOutOfStock: true, includeInactive: true }),
+      getProducts({ includeOutOfStock: true }),
     ]);
 
     const resolvedCategories: SimpleCategory[] = dbCategories.map((c) => ({
