@@ -43,17 +43,36 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-/* Ensure all form inputs/textboxes stay crisp white with dark readable text in both light & dark modes */
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-textarea,
-select {
-  background-color: #ffffff;
-  color: #111827;
-}
+@layer base {
+  /* Theme-aware defaults for form controls without overriding Tailwind dark/light utilities */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  textarea,
+  select {
+    background-color: #ffffff;
+    color: #111827;
+  }
 
-input::placeholder,
-textarea::placeholder {
-  color: #6b7280;
+  input::placeholder,
+  textarea::placeholder {
+    color: #6b7280;
+  }
+
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  html.dark textarea,
+  html.dark select {
+    background-color: #1e293b;
+    color: #f1f5f9;
+  }
+
+  html.dark option {
+    background-color: #1e293b;
+    color: #f1f5f9;
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: #94a3b8;
+  }
 }
 
 @layer utilities {

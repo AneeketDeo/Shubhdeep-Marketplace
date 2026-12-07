@@ -285,21 +285,21 @@ export function Navbar({ categories = [] }: NavbarProps) {
             </div>
 
             {showDropdown && searchQuery.trim() && (
-              <div className="absolute left-0 right-0 mt-1.5 bg-white text-gray-900 border border-gray-200 rounded-2xl shadow-xl overflow-hidden z-50">
+              <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 border border-gray-200 dark:border-slate-700 rounded-2xl shadow-xl overflow-hidden z-50">
                 {suggestions.length === 0 && !searching ? (
-                  <div className="px-4 py-3 text-sm text-gray-600">
+                  <div className="px-4 py-3 text-sm text-gray-600 dark:text-slate-300">
                     No instant matches for &ldquo;{searchQuery.trim()}&rdquo;
                   </div>
                 ) : (
-                  <ul className="divide-y divide-gray-100 max-h-80 overflow-y-auto">
+                  <ul className="divide-y divide-gray-100 dark:divide-slate-800 max-h-80 overflow-y-auto">
                     {suggestions.map((item) => (
                       <li key={item.id}>
                         <Link
                           href={`/product/${item.id}`}
                           onClick={() => setShowDropdown(false)}
-                          className="flex items-center gap-3 px-4 py-2.5 hover:bg-indigo-50 transition"
+                          className="flex items-center gap-3 px-4 py-2.5 hover:bg-indigo-50 dark:hover:bg-slate-800 transition"
                         >
-                          <div className="relative h-10 w-10 rounded-lg overflow-hidden bg-slate-50 border border-gray-100 flex-shrink-0">
+                          <div className="relative h-10 w-10 rounded-lg overflow-hidden bg-slate-50 dark:bg-slate-800 border border-gray-100 dark:border-slate-700 flex-shrink-0">
                             <Image
                               src={item.images?.[0] || '/placeholder-product.svg'}
                               alt={item.title}
@@ -309,21 +309,21 @@ export function Navbar({ categories = [] }: NavbarProps) {
                             />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-gray-900 truncate">
+                            <p className="text-sm font-semibold text-gray-900 dark:text-slate-100 truncate">
                               {item.title}
                             </p>
                             {item.category?.name && (
-                              <p className="text-xs text-gray-500 truncate">
+                              <p className="text-xs text-gray-500 dark:text-slate-400 truncate">
                                 {item.category.name}
                               </p>
                             )}
                           </div>
                           <div className="text-right flex-shrink-0">
-                            <span className="text-sm font-bold text-indigo-900 block">
+                            <span className="text-sm font-bold text-indigo-900 dark:text-amber-300 block">
                               ₹{Number(item.price).toFixed(2)}
                             </span>
                             {item.stock <= 0 && (
-                              <span className="text-[10px] font-semibold text-red-600">
+                              <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
                                 Out of stock
                               </span>
                             )}
@@ -335,7 +335,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
                 )}
                 <button
                   type="submit"
-                  className="w-full px-4 py-2 bg-gray-50 hover:bg-gray-100 text-xs font-semibold text-indigo-700 text-left border-t border-gray-100"
+                  className="w-full px-4 py-2 bg-gray-50 dark:bg-slate-800 hover:bg-gray-100 dark:hover:bg-slate-700 text-xs font-semibold text-indigo-700 dark:text-amber-300 text-left border-t border-gray-100 dark:border-slate-700"
                 >
                   View all results for &ldquo;{searchQuery.trim()}&rdquo; &rarr;
                 </button>

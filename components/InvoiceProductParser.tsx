@@ -644,7 +644,7 @@ export function InvoiceProductParser({
       {/* Extracted Invoice Metadata & Editable Review Section */}
       {invoiceMeta && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
                 <span className="px-2.5 py-0.5 rounded-full font-semibold uppercase tracking-wide bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px]">
@@ -698,21 +698,21 @@ export function InvoiceProductParser({
                 <button
                   type="button"
                   onClick={() => handleSelectAll(true)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Select All
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSelectAll(false)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Unselect All
                 </button>
                 <button
                   type="button"
                   onClick={handleSyncAllSellingPriceToMrp}
-                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold hover:bg-indigo-100 inline-flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 inline-flex items-center gap-1"
                 >
                   <RefreshCw className="h-3 w-3" />
                   Set Selling Price = MRP
@@ -720,7 +720,7 @@ export function InvoiceProductParser({
                 <button
                   type="button"
                   onClick={handleAddBlankRow}
-                  className="px-2.5 py-1.5 rounded-lg border border-dashed border-slate-400 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg border border-dashed border-slate-400 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
                 >
                   <PackagePlus className="h-3.5 w-3.5" />
                   Add Row
@@ -734,7 +734,7 @@ export function InvoiceProductParser({
                 <select
                   value={defaultCategoryId}
                   onChange={(e) => handleApplyCategoryToAll(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                 >
                   <option value="">Keep per-row category</option>
                   {categories.map((c) => (
@@ -747,11 +747,11 @@ export function InvoiceProductParser({
             </div>
           </div>
 
-          {/* Review Items List (Responsive Table on md+, Card Stack on mobile) */}
+          {/* Review Items List */}
           {items.length > 0 && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[820px]">
+                <table className="w-full text-left border-collapse min-w-[820px] text-slate-900 dark:text-slate-100">
                   <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">
                     <tr>
                       <th className="p-3 w-10">Use</th>
@@ -808,7 +808,7 @@ export function InvoiceProductParser({
                               value={row.title}
                               onChange={(e) => updateRow(row.tempId, { title: e.target.value })}
                               placeholder="Clean product title"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-medium"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs sm:text-sm font-medium"
                             />
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                               {row.mrpSource === 'title' && (
@@ -870,7 +870,7 @@ export function InvoiceProductParser({
                                       assistantReply: `Loaded "${row.title}" from invoice line #${row.lineNumber}`,
                                     })
                                   }
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold hover:bg-emerald-100"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
                                 >
                                   Fill Form <ArrowRight className="h-3 w-3" />
                                 </button>
@@ -880,7 +880,7 @@ export function InvoiceProductParser({
                             {isExpanded && (
                               <div className="mt-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 grid grid-cols-2 gap-2 text-xs">
                                 <div className="col-span-2">
-                                  <label className="text-[10px] font-semibold text-slate-500">
+                                  <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                                     Description
                                   </label>
                                   <textarea
@@ -889,11 +889,11 @@ export function InvoiceProductParser({
                                     onChange={(e) =>
                                       updateRow(row.tempId, { description: e.target.value })
                                     }
-                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-[10px] font-semibold text-slate-500">
+                                  <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                                     SKU
                                   </label>
                                   <div className="flex gap-1">
@@ -903,7 +903,7 @@ export function InvoiceProductParser({
                                       onChange={(e) =>
                                         updateRow(row.tempId, { sku: e.target.value })
                                       }
-                                      className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                                      className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                                     />
                                     <button
                                       type="button"
@@ -912,14 +912,14 @@ export function InvoiceProductParser({
                                           sku: generateProductSku(row.title, row.category_name),
                                         })
                                       }
-                                      className="px-1.5 py-1 rounded bg-slate-200 dark:bg-slate-700 text-[10px] font-semibold"
+                                      className="px-1.5 py-1 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 text-[10px] font-semibold hover:bg-slate-300 dark:hover:bg-slate-600"
                                     >
                                       Auto
                                     </button>
                                   </div>
                                 </div>
                                 <div>
-                                  <label className="text-[10px] font-semibold text-slate-500">
+                                  <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                                     Brand
                                   </label>
                                   <input
@@ -928,11 +928,11 @@ export function InvoiceProductParser({
                                     onChange={(e) =>
                                       updateRow(row.tempId, { brand: e.target.value })
                                     }
-                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-[10px] font-semibold text-slate-500">
+                                  <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                                     Publication (Books)
                                   </label>
                                   <input
@@ -941,11 +941,11 @@ export function InvoiceProductParser({
                                     onChange={(e) =>
                                       updateRow(row.tempId, { publication: e.target.value })
                                     }
-                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-[10px] font-semibold text-slate-500">
+                                  <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                                     Author / ISBN
                                   </label>
                                   <input
@@ -960,11 +960,11 @@ export function InvoiceProductParser({
                                         updateRow(row.tempId, { author: val });
                                       }
                                     }}
-                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-[10px] font-semibold text-slate-500">
+                                  <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                                     Pack Size / Volume
                                   </label>
                                   <input
@@ -974,11 +974,11 @@ export function InvoiceProductParser({
                                       updateRow(row.tempId, { pack_size: e.target.value })
                                     }
                                     placeholder="e.g. 15ml, Pack of 10"
-                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-[10px] font-semibold text-slate-500">
+                                  <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                                     HSN / Bill Note
                                   </label>
                                   <input
@@ -987,7 +987,7 @@ export function InvoiceProductParser({
                                     onChange={(e) =>
                                       updateRow(row.tempId, { notes: e.target.value })
                                     }
-                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                                   />
                                 </div>
                               </div>
@@ -1000,7 +1000,7 @@ export function InvoiceProductParser({
                               onChange={(e) =>
                                 updateRow(row.tempId, { category_id: e.target.value })
                               }
-                              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                             >
                               <option value="">Select Category</option>
                               {categories.map((c) => (
@@ -1017,7 +1017,7 @@ export function InvoiceProductParser({
                                 updateRow(row.tempId, { subcategory: e.target.value })
                               }
                               placeholder="Subcategory"
-                              className="w-full px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                              className="w-full px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
                             />
                             <datalist id={`inv-subcat-${row.tempId}`}>
                               {suggestedSubs.map((sub) => (
@@ -1050,8 +1050,8 @@ export function InvoiceProductParser({
                               }}
                               className={`w-full px-2.5 py-1.5 rounded-lg border text-xs sm:text-sm ${
                                 row.mrp === null
-                                  ? 'border-amber-400 bg-amber-50/70 dark:bg-amber-950/30'
-                                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800'
+                                  ? 'border-amber-400 dark:border-amber-600 bg-amber-50/70 dark:bg-amber-950/50 text-amber-950 dark:text-amber-100'
+                                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white'
                               }`}
                             />
                           </td>
@@ -1069,8 +1069,8 @@ export function InvoiceProductParser({
                               }
                               className={`w-full px-2.5 py-1.5 rounded-lg border text-xs sm:text-sm font-semibold ${
                                 row.price <= 0
-                                  ? 'border-red-400 bg-red-50'
-                                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800'
+                                  ? 'border-red-400 dark:border-red-600 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-100'
+                                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white'
                               }`}
                             />
                             {row.mrp !== null && row.mrp > 0 && row.price === row.mrp && (
@@ -1090,10 +1090,10 @@ export function InvoiceProductParser({
                                   stock: Math.max(0, Math.round(Number(e.target.value) || 0)),
                                 })
                               }
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs sm:text-sm font-semibold"
                             />
                             {row.freeQuantity > 0 && (
-                              <span className="text-[10px] text-indigo-600 block mt-0.5">
+                              <span className="text-[10px] text-indigo-600 dark:text-indigo-300 block mt-0.5">
                                 Incl. {row.freeQuantity} free
                               </span>
                             )}
@@ -1109,7 +1109,7 @@ export function InvoiceProductParser({
                                   selected: action !== 'skip',
                                 });
                               }}
-                              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium"
+                              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-medium"
                             >
                               {row.matchedProductId && (
                                 <option value="restock">
@@ -1133,7 +1133,7 @@ export function InvoiceProductParser({
                               type="button"
                               onClick={() => handleRemoveRow(row.tempId)}
                               title="Remove row"
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition"
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1172,7 +1172,7 @@ export function InvoiceProductParser({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium hover:bg-white dark:hover:bg-slate-800"
+                      className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium hover:bg-white dark:hover:bg-slate-800"
                     >
                       Cancel
                     </button>

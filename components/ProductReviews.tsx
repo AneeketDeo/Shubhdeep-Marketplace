@@ -170,7 +170,7 @@ export function ProductReviews({
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   placeholder="Share paper quality, binding, ink smoothness, or packaging feedback..."
-                  className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 

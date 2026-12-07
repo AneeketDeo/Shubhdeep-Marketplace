@@ -305,7 +305,7 @@ export function ProfileClient({ initialProfile, userEmail }: ProfileClientProps)
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Aarav Sharma"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
@@ -322,7 +322,7 @@ export function ProfileClient({ initialProfile, userEmail }: ProfileClientProps)
                 value={userEmail}
                 readOnly
                 disabled
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm opacity-75 cursor-not-allowed"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800/50 text-gray-600 dark:text-slate-400 text-sm opacity-75 cursor-not-allowed"
               />
             </div>
 
@@ -340,7 +340,7 @@ export function ProfileClient({ initialProfile, userEmail }: ProfileClientProps)
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="e.g. +91 98765 43210"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
@@ -355,7 +355,7 @@ export function ProfileClient({ initialProfile, userEmail }: ProfileClientProps)
                 id="profile-role"
                 value={academicRole}
                 onChange={(e) => setAcademicRole(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 {ACADEMIC_ROLES.map((role) => (
                   <option key={role} value={role}>
@@ -380,7 +380,7 @@ export function ProfileClient({ initialProfile, userEmail }: ProfileClientProps)
               value={institution}
               onChange={(e) => setInstitution(e.target.value)}
               placeholder="e.g. Delhi Public School / Shubhdeep Academy"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
@@ -400,7 +400,7 @@ export function ProfileClient({ initialProfile, userEmail }: ProfileClientProps)
                 setAvatarUrl(e.target.value);
               }}
               placeholder="https://example.com/my-photo.jpg"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             {avatarUrl.startsWith('data:') && (
               <p className="text-xs text-indigo-600 dark:text-indigo-300 mt-1">

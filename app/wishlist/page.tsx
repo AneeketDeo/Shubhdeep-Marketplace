@@ -113,7 +113,7 @@ export default function WishlistPage() {
             return (
               <div
                 key={item.id}
-                className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-card flex flex-col"
+                className="bg-white text-gray-900 border border-gray-200 rounded-2xl overflow-hidden shadow-card flex flex-col"
               >
                 <Link
                   href={`/product/${item.id}`}
