@@ -542,3 +542,119 @@ export async function deleteCategory(
   revalidateStoreAndAdmin();
   return { success: true };
 }
+
+export type InvoiceRestockInput = {
+  productId: string;
+  addStock: number;
+  price?: number;
+  mrp?: number | null;
+};
+
+/**
+ * Imports confirmed invoice line items:
+ * - Creates selected new items (reusing duplicate & metadata validation)
+ * - Increments stock (and optionally updates price/MRP) for matched existing products
+ */
+export async function importInvoiceProducts(params: {
+  createItems: ProductInput[];
+  restockItems: InvoiceRestockInput[];
+}): Promise<{
+  success: boolean;
+  created: number;
+  restocked: number;
+  failed: number;
+  duplicateErrors: string[];
+  error?: string;
+}> {
+  try {
+    await assertAdmin();
+  } catch (err: any) {
+    return {
+      success: false,
+      created: 0,
+      restocked: 0,
+      failed: (params.createItems?.length || 0) + (params.restockItems?.length || 0),
+      duplicateErrors: [],
+      error: err.message || 'Unauthorized',
+    };
+  }
+
+  let created = 0;
+  let restocked = 0;
+  let failed = 0;
+  const duplicateErrors: string[] = [];
+  let fatalError: string | undefined;
+
+  if (Array.isArray(params.createItems) && params.createItems.length > 0) {
+    const bulkRes = await bulkCreateProducts(params.createItems);
+    created = bulkRes.created || 0;
+    failed += bulkRes.failed || 0;
+    if (Array.isArray(bulkRes.duplicateErrors)) {
+      duplicateErrors.push(...bulkRes.duplicateErrors);
+    }
+    if (!bulkRes.success && bulkRes.error && created === 0) {
+      fatalError = bulkRes.error;
+    }
+  }
+
+  if (Array.isArray(params.restockItems) && params.restockItems.length > 0) {
+    const adminSupabase = createAdminClient();
+    const targetIds = params.restockItems.map((r) => r.productId).filter(Boolean);
+    const { data: existingRows, error: fetchErr } = await adminSupabase
+      .from('products')
+      .select('id, stock, price, mrp')
+      .in('id', targetIds);
+
+    if (fetchErr) {
+      failed += params.restockItems.length;
+      fatalError = fatalError || fetchErr.message;
+    } else {
+      const existingMap = new Map<
+        string,
+        { id: string; stock: number; price: number; mrp?: number | null }
+      >((existingRows || []).map((row: any) => [row.id, row]));
+
+      for (const item of params.restockItems) {
+        const current = existingMap.get(item.productId);
+        if (!current) {
+          failed += 1;
+          continue;
+        }
+        const addQty = Math.max(0, Math.round(Number(item.addStock) || 0));
+        const nextStock = Math.max(0, Number(current.stock || 0) + addQty);
+        const updatePayload: Record<string, unknown> = { stock: nextStock };
+
+        if (typeof item.price === 'number' && Number.isFinite(item.price) && item.price > 0) {
+          updatePayload.price = item.price;
+        }
+        if (item.mrp !== undefined) {
+          updatePayload.mrp = item.mrp;
+        }
+
+        const { error: updErr } = await adminSupabase
+          .from('products')
+          .update(updatePayload)
+          .eq('id', item.productId);
+
+        if (updErr) {
+          failed += 1;
+          fatalError = fatalError || updErr.message;
+        } else {
+          restocked += 1;
+        }
+      }
+    }
+  }
+
+  revalidateStoreAndAdmin();
+
+  const anySuccess = created > 0 || restocked > 0;
+  return {
+    success: anySuccess,
+    created,
+    restocked,
+    failed,
+    duplicateErrors,
+    error: anySuccess ? undefined : fatalError || duplicateErrors[0] || 'No items imported',
+  };
+}

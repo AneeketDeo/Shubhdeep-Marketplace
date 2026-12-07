@@ -22,6 +22,7 @@ import { Category, Product } from '@/lib/types/database';
 import { ProductRatingSummary } from '@/lib/utils/reviews';
 import { computeProductDashboardKpis } from '@/lib/utils/productDashboard';
 import { LazyBulkUpload } from '@/components/LazyBulkUpload';
+import { LazyInvoiceUpload } from '@/components/LazyInvoiceUpload';
 import { useAppAuth } from '@/components/Providers';
 
 type QuickKpiFilter =
@@ -216,8 +217,25 @@ export function AdminProductsClient({
     }
   };
 
+  const imsUrl = (process.env.NEXT_PUBLIC_IMS_URL || '').trim();
+
   return (
     <div className="space-y-6">
+      {imsUrl && (
+        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs sm:text-sm text-indigo-950 font-medium">
+            Standalone <strong>Shubhdeep IMS</strong> is active for fast barcode scanning, challan receiving, and GST inventory management.
+          </p>
+          <a
+            href={imsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3.5 py-1.5 rounded-xl bg-indigo-900 text-white text-xs font-semibold hover:bg-indigo-800 transition"
+          >
+            Open Shubhdeep IMS &rarr;
+          </a>
+        </div>
+      )}
       {/* Header + Actions */}
       <div className="flex flex-wrap justify-between items-center gap-3 sm:gap-4">
         <div>
@@ -230,6 +248,7 @@ export function AdminProductsClient({
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5 sm:gap-3">
+          <LazyInvoiceUpload categories={categories} />
           <LazyBulkUpload />
           <Link
             href="/admin/products/new"

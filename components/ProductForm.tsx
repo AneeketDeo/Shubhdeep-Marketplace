@@ -1,18 +1,22 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { BookOpen, Sparkles } from 'lucide-react';
+import { BookOpen, CheckCircle2, CopyPlus, Sparkles, X } from 'lucide-react';
 import { Product, Category } from '@/lib/types/database';
 import { createProduct, updateProduct } from '@/lib/actions/admin';
 import { createClient } from '@/lib/supabase/client';
 import { useAppAuth } from '@/components/Providers';
 import { VoiceProductAssistant } from '@/components/VoiceProductAssistant';
 import { ExtractedProductFields } from '@/lib/utils/voiceProductAi';
+import {
+  buildAutofillPatchFromProduct,
+  findAutofillProductMatches,
+} from '@/lib/utils/productAutofill';
 import {
   hasConfiguredVariants,
   parseVariantListInput,
@@ -59,15 +63,29 @@ type ProductFormData = z.infer<typeof productSchema>;
 type ProductFormProps = {
   product?: Product;
   categories: Category[];
+  prefillFields?: ExtractedProductFields | null;
+  existingProducts?: Product[];
 };
 
-export function ProductForm({ product, categories }: ProductFormProps) {
+export function ProductForm({
+  product,
+  categories,
+  prefillFields,
+  existingProducts = [],
+}: ProductFormProps) {
   const router = useRouter();
   const { showToast } = useAppAuth();
   const [loading, setLoading] = useState(false);
   const [serverError, setServerError] = useState('');
   const [images, setImages] = useState<string[]>(product?.images || []);
   const [uploading, setUploading] = useState(false);
+
+  const [autofillOpen, setAutofillOpen] = useState(false);
+  const [autofillSource, setAutofillSource] = useState<Product | null>(null);
+  const [autofillSaveMode, setAutofillSaveMode] = useState<'new_copy' | 'update_existing'>(
+    'new_copy'
+  );
+  const titleWrapperRef = useRef<HTMLDivElement | null>(null);
 
   // Off / empty by default: admin explicitly enables variants only when needed
   const [enableVariants, setEnableVariants] = useState<boolean>(
@@ -114,16 +132,22 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           grade_level: product.grade_level || '',
         }
       : {
-          subcategory: '',
-          sku: '',
-          brand: '',
-          publication: '',
-          author: '',
-          isbn: '',
+          title: prefillFields?.title || '',
+          description: prefillFields?.description || '',
+          price: prefillFields?.price ?? (undefined as unknown as number),
+          mrp: prefillFields?.mrp ?? undefined,
+          stock: prefillFields?.stock ?? (undefined as unknown as number),
+          category_id: prefillFields?.category_id || '',
+          subcategory: prefillFields?.subcategory || '',
+          sku: prefillFields?.sku || '',
+          brand: prefillFields?.brand || '',
+          publication: prefillFields?.publication || '',
+          author: prefillFields?.author || '',
+          isbn: prefillFields?.isbn || '',
           edition: '',
-          subject: '',
-          language: '',
-          pack_size: '',
+          subject: prefillFields?.subject || '',
+          language: prefillFields?.language || '',
+          pack_size: prefillFields?.pack_size || '',
           material: '',
           binding: '',
           grade_level: '',
@@ -136,6 +160,85 @@ export function ProductForm({ product, categories }: ProductFormProps) {
   const watchedCategoryId = watch('category_id');
   const selectedCategory = categories.find((c) => c.id === watchedCategoryId);
   const suggestedSubcategories = getSuggestedSubcategories(selectedCategory?.name);
+
+  const categoryNameById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories]
+  );
+
+  const autofillSuggestions = useMemo(() => {
+    if (product || existingProducts.length === 0) return [];
+    return findAutofillProductMatches(watchedTitle || '', existingProducts, 6);
+  }, [product, existingProducts, watchedTitle]);
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        titleWrapperRef.current &&
+        !titleWrapperRef.current.contains(event.target as Node)
+      ) {
+        setAutofillOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  const handleApplyAutofill = (source: Product) => {
+    const patch = buildAutofillPatchFromProduct(source);
+    const fieldOpts = { shouldValidate: true, shouldDirty: true };
+
+    setValue('title', patch.title, fieldOpts);
+    setValue('description', patch.description, fieldOpts);
+    setValue('price', patch.price, fieldOpts);
+    if (patch.mrp !== undefined) {
+      setValue('mrp', patch.mrp, fieldOpts);
+    } else {
+      setValue('mrp', undefined, { shouldDirty: true });
+    }
+    setValue('stock', patch.stock, fieldOpts);
+    setValue('category_id', patch.category_id, fieldOpts);
+    setValue('subcategory', patch.subcategory, { shouldDirty: true });
+    setValue('sku', patch.sku, { shouldDirty: true });
+    setValue('brand', patch.brand, { shouldDirty: true });
+    setValue('publication', patch.publication, { shouldDirty: true });
+    setValue('author', patch.author, { shouldDirty: true });
+    setValue('isbn', patch.isbn, { shouldDirty: true });
+    setValue('edition', patch.edition, { shouldDirty: true });
+    setValue('subject', patch.subject, { shouldDirty: true });
+    setValue('language', patch.language, { shouldDirty: true });
+    setValue('pack_size', patch.pack_size, { shouldDirty: true });
+    setValue('material', patch.material, { shouldDirty: true });
+    setValue('binding', patch.binding, { shouldDirty: true });
+    setValue('grade_level', patch.grade_level, { shouldDirty: true });
+
+    setImages(patch.images);
+    setEnableVariants(patch.enableVariants);
+    setColorsInput(patch.colorsInput);
+    setSizesInput(patch.sizesInput);
+    setStylesInput(patch.stylesInput);
+
+    setAutofillSource(source);
+    setAutofillSaveMode('new_copy');
+    setAutofillOpen(false);
+    setServerError('');
+    showToast(`Populated all fields from "${source.title}".`, { type: 'success' });
+  };
+
+  const handleMakeVariantCopy = () => {
+    if (!autofillSource) return;
+    const catName = categoryNameById.get(autofillSource.category_id) || 'SD';
+    const nextTitle = watchedTitle?.trim() === autofillSource.title
+      ? `${autofillSource.title} (Variant)`
+      : watchedTitle || `${autofillSource.title} (Variant)`;
+    setValue('title', nextTitle, { shouldValidate: true, shouldDirty: true });
+    setValue('sku', generateProductSku(nextTitle, catName), { shouldDirty: true });
+    setValue('isbn', '', { shouldDirty: true });
+    setAutofillSaveMode('new_copy');
+    showToast('Prepared unique Title & SKU for creating a new product variant.', {
+      type: 'info',
+    });
+  };
 
   const previewDiscount =
     watchedMrp && watchedPrice && watchedMrp > watchedPrice
@@ -222,8 +325,14 @@ export function ProductForm({ product, categories }: ProductFormProps) {
         ...(catalogMeta || {}),
       };
 
-      if (product) {
-        const result = await updateProduct(product.id, payload);
+      const targetEditId =
+        product?.id ||
+        (autofillSource && autofillSaveMode === 'update_existing'
+          ? autofillSource.id
+          : null);
+
+      if (targetEditId) {
+        const result = await updateProduct(targetEditId, payload);
         if (result.success) {
           showToast('Product updated!', { type: 'success' });
           router.push('/admin/products');
@@ -321,16 +430,145 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           </div>
         )}
 
+        {autofillSource && !product && (
+          <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs sm:text-sm text-indigo-950 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="h-4 w-4 text-indigo-700 shrink-0" />
+                <span>
+                  Autofilled from existing product: &quot;{autofillSource.title}&quot; (Stock:{' '}
+                  {autofillSource.stock}, Price: Rs {autofillSource.price})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutofillSource(null);
+                  setAutofillSaveMode('new_copy');
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
+              >
+                <X className="h-3.5 w-3.5" />
+                Clear Autofill
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleMakeVariantCopy}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border transition ${
+                  autofillSaveMode === 'new_copy'
+                    ? 'bg-indigo-900 text-white border-indigo-900'
+                    : 'bg-white text-indigo-900 border-indigo-300 hover:bg-indigo-100'
+                }`}
+              >
+                <CopyPlus className="h-3.5 w-3.5" />
+                Save as New Variant (Auto-unique SKU)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutofillSaveMode('update_existing')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border transition ${
+                  autofillSaveMode === 'update_existing'
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
+                }`}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Update Existing Product Instead
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="sm:col-span-2">
-            <label className="block text-sm font-medium mb-1 text-gray-900">
-              Unique Product Title
-            </label>
+          <div className="sm:col-span-2 relative" ref={titleWrapperRef}>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-sm font-medium text-gray-900">
+                Unique Product Title
+              </label>
+              {!product && existingProducts.length > 0 && (
+                <span className="text-[11px] text-indigo-700 font-medium">
+                  Type to autofill from {existingProducts.length} catalog item(s)
+                </span>
+              )}
+            </div>
             <input
               {...register('title')}
+              onFocus={() => {
+                if (!product && (watchedTitle || '').trim().length >= 2) {
+                  setAutofillOpen(true);
+                }
+              }}
+              onChange={(e) => {
+                register('title').onChange(e);
+                if (!product) {
+                  setAutofillOpen(e.target.value.trim().length >= 2);
+                }
+              }}
               placeholder="e.g. Classmate Pulse A4 Spiral Notebook 300 Pages"
+              autoComplete="off"
               className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
             />
+
+            {!product && autofillOpen && autofillSuggestions.length > 0 && (
+              <div className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white border border-indigo-200 rounded-2xl shadow-xl overflow-hidden max-h-80 overflow-y-auto">
+                <div className="px-3.5 py-2 bg-indigo-50/80 border-b border-indigo-100 flex items-center justify-between text-[11px] font-semibold text-indigo-900">
+                  <span>Existing Catalog Matches (Click to populate all fields)</span>
+                  <button
+                    type="button"
+                    onClick={() => setAutofillOpen(false)}
+                    className="text-slate-500 hover:text-slate-800"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="divide-y divide-gray-100">
+                  {autofillSuggestions.map((match) => (
+                    <button
+                      key={match.id}
+                      type="button"
+                      onClick={() => handleApplyAutofill(match)}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-indigo-50/70 transition flex items-center gap-3"
+                    >
+                      <div className="w-10 h-10 rounded-lg border border-gray-200 bg-slate-50 shrink-0 overflow-hidden flex items-center justify-center">
+                        {match.images?.[0] ? (
+                          <Image
+                            src={match.images[0]}
+                            alt={match.title}
+                            width={40}
+                            height={40}
+                            unoptimized
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <BookOpen className="h-4 w-4 text-slate-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-gray-900 truncate">
+                          {match.title}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-gray-600 mt-0.5">
+                          <span>{categoryNameById.get(match.category_id) || 'Catalog'}</span>
+                          {match.subcategory && <span>- {match.subcategory}</span>}
+                          {match.sku && (
+                            <span className="font-mono text-indigo-700">SKU: {match.sku}</span>
+                          )}
+                          <span>Price: Rs {match.price}</span>
+                          {match.mrp && <span>MRP: Rs {match.mrp}</span>}
+                          <span>Stock: {match.stock}</span>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-800">
+                        Autofill
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {errors.title && (
               <p className="text-red-500 text-sm mt-1">{errors.title.message}</p>
             )}
@@ -721,7 +959,11 @@ export function ProductForm({ product, categories }: ProductFormProps) {
             disabled={loading}
             className="bg-indigo-900 text-white px-6 py-2.5 rounded-xl font-semibold hover:bg-indigo-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition"
           >
-            {loading ? 'Saving...' : product ? 'Update Product' : 'Create Product'}
+            {loading
+              ? 'Saving...'
+              : product || (autofillSource && autofillSaveMode === 'update_existing')
+                ? 'Update Product'
+                : 'Create Product'}
           </button>
           <button
             type="button"
