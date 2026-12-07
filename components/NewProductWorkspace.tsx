@@ -52,7 +52,7 @@ export function NewProductWorkspace({
           }`}
         >
           <ReceiptText className="h-4 w-4" />
-          Parse Handwritten / GST Invoice
+          Upload Invoice (Handwritten / GST)
         </button>
       </div>
 

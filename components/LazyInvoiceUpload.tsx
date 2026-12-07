@@ -28,7 +28,7 @@ export function LazyInvoiceUpload({ categories }: { categories: Category[] }) {
         className="bg-amber-600 text-white px-4 py-2 rounded-xl font-semibold hover:bg-amber-700 flex items-center gap-2 transition text-sm shadow-sm"
       >
         <ReceiptText className="h-4 w-4 sm:h-5 sm:w-5" />
-        Parse Invoice
+        Upload Invoice
       </button>
 
       {open && (
