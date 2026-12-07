@@ -23,7 +23,7 @@ const createProductApiSchema = z
     mrp: z.number().positive().nullable().optional(),
     stock: z.number().int().min(0, 'Stock cannot be negative'),
     category_id: z.string().min(1, 'Category is required'),
-    images: z.array(z.string().min(1)).min(1, 'At least one image URL is required'),
+    images: z.array(z.string().min(1)).optional().default([]),
     variants: variantSchema,
     sku: z.string().trim().max(48).nullable().optional(),
     subcategory: z.string().trim().max(64).nullable().optional(),

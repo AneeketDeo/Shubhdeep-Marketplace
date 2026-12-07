@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { NextRequest } from 'next/server';
 import {
   extractEmbeddedMrpFromTitle,
@@ -120,12 +122,14 @@ describe('Admin Side: Handwritten & Digital Invoice Product Parser', () => {
     expect(marker!.mrpSource).toBe('column');
     expect(marker!.category_id).toBe('cat-pen');
 
-    // Handwritten Vagad-style row missing MRP + Qty x Rate vs Amount pack mismatch
+    // Handwritten Vagad-style row missing MRP + Qty x Rate vs Amount pack mismatch:
+    // Wholesale purchaseRate/lineAmount must NEVER be used as selling price!
     const batteryPack = normalizeParsedInvoiceItem(
       {
         title: 'Em AA+AAA Battery',
         quantity: 2,
         purchaseRate: 12,
+        sellingPrice: 12,
         lineAmount: 240,
       },
       1,
@@ -133,7 +137,9 @@ describe('Admin Side: Handwritten & Digital Invoice Product Parser', () => {
       []
     );
     expect(batteryPack!.mrp).toBeNull();
-    expect(batteryPack!.price).toBe(12);
+    expect(batteryPack!.purchaseRate).toBe(12);
+    expect(batteryPack!.price).toBe(0);
+    expect(batteryPack!.selected).toBe(false);
     expect(batteryPack!.mrpSource).toBe('missing');
     expect(batteryPack!.needsReview).toBe(true);
     expect(batteryPack!.reviewReason).toContain('No MRP on invoice');
@@ -163,6 +169,9 @@ describe('Admin Side: Handwritten & Digital Invoice Product Parser', () => {
     expect(parsed.items).toHaveLength(2);
     expect(parsed.items[0].matchedProductId).toBe('prod-v7');
     expect(parsed.items[0].action).toBe('restock');
+    expect(parsed.items[0].selected).toBe(true);
+    expect(parsed.items[0].price).toBe(0);
+    expect(parsed.items[0].purchaseRate).toBe(45);
     expect(parsed.items[0].stock).toBe(6);
 
     expect(parsed.items[1].matchedProductId).toBeNull();
@@ -315,5 +324,21 @@ describe('Admin Side: Handwritten & Digital Invoice Product Parser', () => {
     expect(visionBody.items[0].title).toBe('V-7 Pen');
     expect(visionBody.items[0].stock).toBe(6);
     expect(visionBody.items[0].needsReview).toBe(true);
+  });
+
+  it('allows creating or editing products without uploaded images in ProductForm and products API', () => {
+    const formSrc = fs.readFileSync(
+      path.join(process.cwd(), 'components/ProductForm.tsx'),
+      'utf8'
+    );
+    expect(formSrc).not.toContain('Please upload at least one image');
+    expect(formSrc).toContain('Images (Optional)');
+
+    const apiSrc = fs.readFileSync(
+      path.join(process.cwd(), 'app/api/admin/products/route.ts'),
+      'utf8'
+    );
+    expect(apiSrc).toContain('images: z.array(z.string().min(1)).optional().default([])');
+    expect(apiSrc).not.toContain('At least one image URL is required');
   });
 });

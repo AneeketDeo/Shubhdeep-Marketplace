@@ -471,9 +471,9 @@ export function InvoiceProductParser({
               Upload Handwritten Bills or Digital GST Invoices
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
-              Automatically extracts product names, quantities, MRP (including MRP written inside
-              product titles like &quot;MRP 25/-&quot;), selling price (defaults to MRP), and
-              catalog metadata for review before importing.
+              Extracts product names, quantities, MRP (from MRP column or title like &quot;MRP
+              25/-&quot;), and catalog metadata. Invoice Rate/Amount is kept strictly as
+              wholesale purchase cost; Selling Price is set equal to MRP only when MRP is present.
             </p>
           </div>
 
@@ -1045,6 +1045,9 @@ export function InvoiceProductParser({
                                 ) {
                                   patch.price = nextMrp;
                                   patch.mrpSource = 'column';
+                                  if (row.action !== 'skip') {
+                                    patch.selected = true;
+                                  }
                                 }
                                 updateRow(row.tempId, patch);
                               }}
@@ -1061,14 +1064,19 @@ export function InvoiceProductParser({
                               type="number"
                               step="0.01"
                               min="0"
-                              value={row.price}
-                              onChange={(e) =>
-                                updateRow(row.tempId, {
-                                  price: Number(e.target.value) || 0,
-                                })
-                              }
+                              value={row.price > 0 ? row.price : ''}
+                              placeholder={row.action === 'restock' ? 'Keep existing' : 'Enter price'}
+                              onChange={(e) => {
+                                const val = e.target.value.trim();
+                                const nextPrice = val === '' ? 0 : Number(val) || 0;
+                                const patch: Partial<ParsedInvoiceItem> = { price: nextPrice };
+                                if (nextPrice > 0 && row.action !== 'skip') {
+                                  patch.selected = true;
+                                }
+                                updateRow(row.tempId, patch);
+                              }}
                               className={`w-full px-2.5 py-1.5 rounded-lg border text-xs sm:text-sm font-semibold ${
-                                row.price <= 0
+                                row.price <= 0 && row.action === 'create'
                                   ? 'border-red-400 dark:border-red-600 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-100'
                                   : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white'
                               }`}

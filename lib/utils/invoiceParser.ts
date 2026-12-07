@@ -346,7 +346,6 @@ export function normalizeParsedInvoiceItem(
   const purchaseRate =
     toFinitePositiveOrZero(raw.purchaseRate ?? raw.rate ?? raw.wholesaleRate ?? raw.unitRate);
   const lineAmount = toFinitePositiveOrZero(raw.lineAmount ?? raw.amount ?? raw.total);
-  const explicitSellingPrice = toFinitePositiveOrZero(raw.sellingPrice ?? raw.price);
 
   const mrpSource: 'column' | 'title' | 'missing' =
     explicitMrp && explicitMrp > 0
@@ -362,20 +361,10 @@ export function normalizeParsedInvoiceItem(
         ? embeddedMrp
         : null;
 
-  // Selling price defaults equal to MRP; if MRP is missing on handwritten invoices,
-  // fallback to explicit sellingPrice or purchaseRate so the admin sees a clear review warning.
-  let resolvedPrice =
-    resolvedMrp !== null && resolvedMrp > 0
-      ? resolvedMrp
-      : explicitSellingPrice && explicitSellingPrice > 0
-        ? explicitSellingPrice
-        : purchaseRate && purchaseRate > 0
-          ? purchaseRate
-          : 0;
-
-  if (resolvedMrp !== null && resolvedPrice > resolvedMrp) {
-    resolvedPrice = resolvedMrp;
-  }
+  // Supplier invoice Rate/Amount is ALWAYS wholesale purchase cost, NEVER selling price.
+  // Only set storefront selling price equal to MRP when MRP exists in an MRP column or title.
+  const resolvedPrice =
+    resolvedMrp !== null && resolvedMrp > 0 ? resolvedMrp : 0;
 
   const parsedQty = Math.max(
     0,
@@ -462,8 +451,8 @@ export function normalizeParsedInvoiceItem(
   if (mrpSource === 'missing') {
     reviewReasons.push(
       purchaseRate
-        ? `No MRP on invoice (used rate Rs ${purchaseRate}); please verify selling price & MRP`
-        : 'Missing MRP & price; enter storefront price before importing'
+        ? `No MRP on invoice (purchase rate Rs ${purchaseRate} kept separate); enter MRP / selling price`
+        : 'No MRP on invoice; enter MRP / selling price before importing'
     );
   }
   if (
@@ -545,7 +534,7 @@ export function normalizeParsedInvoiceItem(
       typeof matchedProduct?.stock === 'number' ? matchedProduct.stock : null,
     matchReason,
     action,
-    selected: !notReceivedFlag && !isDuplicateWithinBatch && resolvedPrice > 0,
+    selected: !notReceivedFlag && !isDuplicateWithinBatch && (resolvedPrice > 0 || action === 'restock'),
   };
 }
 
@@ -761,10 +750,11 @@ Important retail & invoice rules:
    - Often MRP is embedded inside the product description/title, such as "Polo Acrylic Met.Gold 10ml MRP 25/-" or "Polo Fab Metalic Col 6'S MRP 140/-".
    - When MRP is embedded in the title, set "mrp" to that numeric value AND remove the "MRP 25/-" token from the cleaned "title".
    - If the invoice is a handwritten bill with only Qty, Rate, Amount and NO MRP column/text, set "mrp": null.
-2. Selling price rule:
-   - In Indian book/stationery stores, storefront sellingPrice equals MRP when MRP is known (set sellingPrice = mrp).
-   - If MRP is null on a handwritten bill, leave sellingPrice null or omit it so the system flags it for pricing review (do not invent a fake MRP).
-   - Keep wholesale/net unit rate separate in "purchaseRate".
+2. Selling price & wholesale cost rule:
+   - Invoice "Rate", "Gross", "Taxable", and "Amount / Total" columns ALWAYS contain wholesale purchase price / cost, NEVER the customer selling price.
+   - NEVER copy purchase Rate or Amount into "mrp" or "sellingPrice"!
+   - ONLY when MRP is explicitly written (in an MRP column or inside the product title), set "mrp" to that MRP AND set "sellingPrice" equal to "mrp".
+   - If NO MRP appears for an item (e.g. handwritten bills listing only Qty, Rate, Amount), set BOTH "mrp": null AND "sellingPrice": null, and store the bill's unit Rate in "purchaseRate".
 3. Quantity & Free units:
    - Extract "quantity" (billed pcs/packs/units), plus "freeQuantity" if there is a Free/Scheme column.
    - Ignore HSN codes when reading MRP/Qty/Rate.

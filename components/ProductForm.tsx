@@ -295,10 +295,6 @@ export function ProductForm({
 
   const onSubmit = async (data: ProductFormData) => {
     setServerError('');
-    if (images.length === 0) {
-      showToast('Please upload at least one image', { type: 'error' });
-      return;
-    }
 
     const configuredVariants = enableVariants
       ? sanitizeVariantOptions({
@@ -921,7 +917,9 @@ export function ProductForm({
         </div>
 
         <div>
-          <label className="block text-sm font-medium mb-1 text-gray-900">Images</label>
+          <label className="block text-sm font-medium mb-1 text-gray-900">
+            Images (Optional)
+          </label>
           <input
             type="file"
             multiple
