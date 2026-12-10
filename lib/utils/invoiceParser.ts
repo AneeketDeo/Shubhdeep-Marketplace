@@ -9,6 +9,8 @@ import {
   sanitizeCatalogMetadata,
 } from '@/lib/utils/productMetadata';
 import {
+  formatCleanAiError,
+  generateGeminiJsonWithCascade,
   matchCategory,
   parseAiJsonObject,
   SimpleCategory,
@@ -853,8 +855,8 @@ export function normalizeAiInvoiceResponse(
 }
 
 /**
- * Discovers Gemini models and invokes multimodal generateContent on uploaded invoice image/PDF
- * or raw text.
+ * Invokes full LLM cascading across all discovered & latest documented Gemini models
+ * on the uploaded invoice image/PDF or raw text.
  */
 export async function extractInvoiceWithGemini(params: {
   apiKey: string;
@@ -882,94 +884,20 @@ export async function extractInvoiceWithGemini(params: {
       : prompt,
   });
 
-  // Dynamically discover active models supporting generateContent
-  const listRes = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(params.apiKey)}`
+  const { parsed, modelUsed } = await generateGeminiJsonWithCascade({
+    apiKey: params.apiKey,
+    parts,
+    temperature: 0.1,
+    hasBinaryAttachment: Boolean(params.fileBuffer && params.fileBuffer.length > 0),
+  });
+
+  return normalizeAiInvoiceResponse(
+    parsed,
+    params.categories,
+    params.existingCatalog,
+    'gemini',
+    modelUsed
   );
-  let discovered: string[] = [];
-  if (listRes.ok) {
-    const listData = (await listRes.json()) as {
-      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
-    };
-    const rawNames = (listData.models || [])
-      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
-      .map((m) => (m.name || '').replace(/^models\//, ''))
-      .filter(Boolean);
-    const priority = [
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-3.8-flash',
-      'gemini-3.5-flash-lite',
-    ];
-    discovered = [
-      ...priority.filter((id) => rawNames.includes(id)),
-      ...rawNames.filter(
-        (id) =>
-          /flash|pro/i.test(id) &&
-          !/tts|image|live|thinking|embedding|aqa|imagen/i.test(id) &&
-          !priority.includes(id)
-      ),
-    ];
-  }
-
-  const configuredOverride = (process.env.GEMINI_MODEL || '').trim();
-  const candidates = Array.from(
-    new Set([
-      configuredOverride,
-      ...(discovered.length > 0 ? discovered : ['gemini-2.5-flash', 'gemini-2.5-flash-lite']),
-    ].filter(Boolean))
-  ).slice(0, 5);
-
-  const errors: string[] = [];
-
-  for (const model of candidates) {
-    for (const useJsonMime of [true, false]) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
-
-      const generationConfig: Record<string, unknown> = { temperature: 0.1 };
-      if (useJsonMime) {
-        generationConfig.responseMimeType = 'application/json';
-      }
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts }],
-          generationConfig,
-        }),
-      });
-
-      if (res.ok) {
-        const data = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const content = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-        const parsed = parseAiJsonObject(content);
-        return normalizeAiInvoiceResponse(
-          parsed,
-          params.categories,
-          params.existingCatalog,
-          'gemini',
-          model
-        );
-      }
-
-      const errText = await res.text();
-      if (useJsonMime && res.status === 400 && /response_mime_type|json/i.test(errText)) {
-        continue;
-      }
-      errors.push(`Gemini (${model}) (${res.status}): ${errText.slice(0, 180)}`);
-      if (res.status === 401 || res.status === 403) {
-        throw new Error(errors.join(' | '));
-      }
-      break;
-    }
-  }
-
-  throw new Error(errors.join(' | ') || 'Gemini invoice extraction failed');
 }
 
 /**
@@ -1026,7 +954,7 @@ export async function extractInvoiceWithGroq(params: {
     );
   }
 
-  const modelsToTry = hasImage ? visionModels.slice(0, 3) : textModels.slice(0, 3);
+  const modelsToTry = hasImage ? visionModels.slice(0, 6) : textModels.slice(0, 8);
   const errors: string[] = [];
 
   for (const model of modelsToTry) {
@@ -1067,19 +995,24 @@ export async function extractInvoiceWithGroq(params: {
         choices?: Array<{ message?: { content?: string } }>;
       };
       const content = data.choices?.[0]?.message?.content || '{}';
-      const parsed = parseAiJsonObject(content);
-      return normalizeAiInvoiceResponse(
-        parsed,
-        params.categories,
-        params.existingCatalog,
-        hasImage ? 'groq-vision' : 'groq-text',
-        model
-      );
+      try {
+        const parsed = parseAiJsonObject(content);
+        return normalizeAiInvoiceResponse(
+          parsed,
+          params.categories,
+          params.existingCatalog,
+          hasImage ? 'groq-vision' : 'groq-text',
+          model
+        );
+      } catch {
+        errors.push(`Groq (${model}): returned malformed JSON`);
+        continue;
+      }
     }
 
     const errText = await res.text();
-    errors.push(`Groq (${model}) (${res.status}): ${errText.slice(0, 180)}`);
-    if (res.status === 401 || res.status === 403) break;
+    errors.push(`Groq (${model}) (${res.status}): ${formatCleanAiError(errText)}`);
+    if (res.status === 401) break;
   }
 
   throw new Error(errors.join(' | ') || 'Groq invoice extraction failed');

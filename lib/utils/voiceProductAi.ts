@@ -511,9 +511,35 @@ export async function extractWithGroqLlm(
   throw new Error(errors.join(' | ') || 'Groq extraction failed');
 }
 
+export const LATEST_GEMINI_CASCADE_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash',
+  'gemini-3-flash',
+  'gemini-3-flash-preview',
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+  'gemini-4-neon',
+  'gemini-4-carbon',
+  'gemini-pro-latest',
+  'gemini-3.5-pro',
+  'gemini-3-pro',
+  'gemini-3-pro-preview',
+  'gemma-3-27b-it',
+  'gemma-3-12b-it',
+  'gemma-3-4b-it',
+];
+
+const EXCLUDED_GEMINI_MODEL_RE =
+  /(?:^|-)(?:tts|imagen|veo|lyria|embedding|aqa|robotics|computer-use|native-audio|live|deep-research|bisheng|image-generation|image-preview)(?:-|$)|-image$/i;
+
+const LEGACY_GEMINI_MODEL_RE = /^gemini-(?:1\.|2\.0|2\.5)/i;
+
 /**
- * Discovers active Gemini models supporting generateContent for this API key via
- * Google's GET /v1beta/models endpoint, prioritizing Gemini 3.x Flash models per docs.
+ * Discovers active Gemini & Gemma models supporting generateContent for this API key via
+ * Google's GET /v1beta/models endpoint, prioritizing latest 3.5/3.8/4 models per docs
+ * and placing deprecated 2.x models strictly at the tail.
  */
 export async function discoverGeminiModels(apiKey: string): Promise<string[]> {
   const cacheKey = apiKey.slice(-8);
@@ -539,20 +565,27 @@ export async function discoverGeminiModels(apiKey: string): Promise<string[]> {
     const rawNames = (data.models || [])
       .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
       .map((m) => (m.name || '').replace(/^models\//, ''))
-      .filter(Boolean);
+      .filter((id) => Boolean(id) && !EXCLUDED_GEMINI_MODEL_RE.test(id));
 
-    const priority = [
-      'gemini-3.8-flash',
-      'gemini-3.5-flash-lite',
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-    ];
+    const priorityMatches = LATEST_GEMINI_CASCADE_MODELS.filter((id) => rawNames.includes(id));
+    const otherModernGemini = rawNames.filter(
+      (id) =>
+        /^gemini-/i.test(id) &&
+        !LEGACY_GEMINI_MODEL_RE.test(id) &&
+        !LATEST_GEMINI_CASCADE_MODELS.includes(id)
+    );
+    const otherGemma = rawNames.filter(
+      (id) => /^gemma-/i.test(id) && !LATEST_GEMINI_CASCADE_MODELS.includes(id)
+    );
+    const legacyGemini = rawNames.filter(
+      (id) => LEGACY_GEMINI_MODEL_RE.test(id) && !LATEST_GEMINI_CASCADE_MODELS.includes(id)
+    );
+
     const ordered = [
-      ...priority.filter((id) => rawNames.includes(id)),
-      ...rawNames.filter(
-        (id) => /flash/i.test(id) && !/tts|image|live|thinking/i.test(id) && !priority.includes(id)
-      ),
-      ...rawNames.filter((id) => !/flash/i.test(id) && !/embedding|aqa|imagen/i.test(id)),
+      ...priorityMatches,
+      ...otherModernGemini,
+      ...otherGemma,
+      ...legacyGemini,
     ];
 
     geminiModelCache.set(cacheKey, {
@@ -570,35 +603,181 @@ async function callGeminiModel(params: {
   model: string;
   parts: Array<Record<string, unknown>>;
   useJsonMime: boolean;
+  temperature: number;
+  timeoutMs: number;
 }): Promise<{ ok: true; data: any } | { ok: false; status: number; message: string }> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     params.model
   )}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
 
-  const generationConfig: Record<string, unknown> = { temperature: 0.2 };
+  const generationConfig: Record<string, unknown> = { temperature: params.temperature };
   if (params.useJsonMime) {
     generationConfig.responseMimeType = 'application/json';
   }
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: params.parts }],
-      generationConfig,
-    }),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs);
 
-  if (res.ok) {
-    return { ok: true, data: await res.json() };
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: params.parts }],
+        generationConfig,
+      }),
+    });
+
+    if (res.ok) {
+      return { ok: true, data: await res.json() };
+    }
+
+    const errText = await res.text();
+    return {
+      ok: false,
+      status: res.status,
+      message: `Gemini (${params.model}) (${res.status}): ${formatCleanAiError(errText)}`,
+    };
+  } catch (err: unknown) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      status: 504,
+      message: `Gemini (${params.model}): ${
+        isAbort
+          ? 'Request timed out'
+          : err instanceof Error
+            ? err.message
+            : 'Network failure'
+      }`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Full LLM cascading caller across all discovered and latest documented Gemini models.
+ * Automatically handles deprecated 404s, temporary 503/429 spikes, gated-tier 403s,
+ * JSON-mode 400 incompatibilities, and malformed non-JSON outputs.
+ */
+export async function generateGeminiJsonWithCascade(params: {
+  apiKey: string;
+  parts: Array<Record<string, unknown>>;
+  temperature?: number;
+  hasBinaryAttachment?: boolean;
+  perAttemptTimeoutMs?: number;
+  maxTotalMs?: number;
+}): Promise<{ parsed: Record<string, unknown>; modelUsed: string }> {
+  const cascadeStart = Date.now();
+  const perAttemptTimeoutMs = params.perAttemptTimeoutMs ?? 15_000;
+  const maxTotalMs = params.maxTotalMs ?? 50_000;
+  const temperature = params.temperature ?? 0.2;
+
+  const discovered = await discoverGeminiModels(params.apiKey);
+  const configuredOverride = (process.env.GEMINI_MODEL || '').trim();
+
+  // Combine discovered active models with current documented defaults so deprecated
+  // models never crowd out modern Gemini 3.5/3.8/4 tiers.
+  const orderedPool =
+    discovered.length > 0
+      ? [
+          ...discovered.filter((id) => !LEGACY_GEMINI_MODEL_RE.test(id)),
+          ...LATEST_GEMINI_CASCADE_MODELS.filter((id) => !discovered.includes(id)),
+          ...discovered.filter((id) => LEGACY_GEMINI_MODEL_RE.test(id)),
+        ]
+      : LATEST_GEMINI_CASCADE_MODELS;
+
+  const candidateModels = Array.from(
+    new Set([configuredOverride, ...orderedPool].filter(Boolean))
+  ).slice(0, 20);
+
+  const errors: string[] = [];
+  const transientCandidates: string[] = [];
+
+  const attemptModel = async (
+    model: string
+  ): Promise<{ parsed: Record<string, unknown>; modelUsed: string } | null> => {
+    const isGemma = /^gemma-/i.test(model);
+    const mimeModes = isGemma ? [false] : [true, false];
+
+    for (const useJsonMime of mimeModes) {
+      if (Date.now() - cascadeStart >= maxTotalMs) {
+        return null;
+      }
+
+      const attempt = await callGeminiModel({
+        apiKey: params.apiKey,
+        model,
+        parts: params.parts,
+        useJsonMime,
+        temperature,
+        timeoutMs: perAttemptTimeoutMs,
+      });
+
+      if (attempt.ok) {
+        const content =
+          attempt.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (!content.trim()) {
+          errors.push(`Gemini (${model}): empty response`);
+          return null;
+        }
+        try {
+          const parsed = parseAiJsonObject(content);
+          return { parsed, modelUsed: model };
+        } catch {
+          errors.push(`Gemini (${model}): returned malformed JSON`);
+          return null;
+        }
+      }
+
+      if (
+        useJsonMime &&
+        attempt.status === 400 &&
+        /response_mime_type|json|developer instruction/i.test(attempt.message)
+      ) {
+        continue;
+      }
+
+      errors.push(attempt.message);
+
+      if (
+        attempt.status === 401 ||
+        (attempt.status === 403 &&
+          /api_key_invalid|api key not valid|api key expired/i.test(attempt.message))
+      ) {
+        throw new Error(errors.join(' | '));
+      }
+
+      if (attempt.status === 429 || attempt.status === 503 || attempt.status === 504) {
+        transientCandidates.push(model);
+      }
+
+      return null;
+    }
+
+    return null;
+  };
+
+  for (const model of candidateModels) {
+    if (Date.now() - cascadeStart >= maxTotalMs) {
+      errors.push('Cascade timeout budget reached before remaining models could run.');
+      break;
+    }
+    const success = await attemptModel(model);
+    if (success) return success;
   }
 
-  const errText = await res.text();
-  return {
-    ok: false,
-    status: res.status,
-    message: `Gemini (${params.model}) (${res.status}): ${formatCleanAiError(errText)}`,
-  };
+  // Brief retry once on top transient candidate if overload hit across all models
+  if (transientCandidates.length > 0 && Date.now() - cascadeStart < maxTotalMs - 3000) {
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    const retryTarget = transientCandidates[0];
+    const retrySuccess = await attemptModel(retryTarget);
+    if (retrySuccess) return retrySuccess;
+  }
+
+  throw new Error(errors.join(' | ') || 'All Gemini models in cascade failed');
 }
 
 export async function extractWithGemini(params: {
@@ -629,53 +808,21 @@ export async function extractWithGemini(params: {
     });
   }
 
-  const discovered = await discoverGeminiModels(params.apiKey);
-  const configuredOverride = (process.env.GEMINI_MODEL || '').trim();
-  const docsDefaults = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
-  const baseCandidates = discovered.length > 0 ? discovered : docsDefaults;
+  const { parsed, modelUsed } = await generateGeminiJsonWithCascade({
+    apiKey: params.apiKey,
+    parts,
+    temperature: 0.2,
+    hasBinaryAttachment: Boolean(params.audioBuffer && params.audioBuffer.length > 0),
+  });
 
-  const candidateModels = Array.from(
-    new Set([configuredOverride, ...baseCandidates].filter(Boolean))
-  ).slice(0, 5);
+  const resolvedTranscript =
+    (typeof parsed.transcript === 'string' && parsed.transcript.trim()) ||
+    params.transcript ||
+    '';
 
-  const errors: string[] = [];
-
-  for (const model of candidateModels) {
-    for (const useJsonMime of [true, false]) {
-      const attempt = await callGeminiModel({
-        apiKey: params.apiKey,
-        model,
-        parts,
-        useJsonMime,
-      });
-
-      if (attempt.ok) {
-        const content =
-          attempt.data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-        const parsed = parseAiJsonObject(content);
-        const resolvedTranscript =
-          (typeof parsed.transcript === 'string' && parsed.transcript.trim()) ||
-          params.transcript ||
-          '';
-
-        return {
-          transcript: resolvedTranscript,
-          modelUsed: model,
-          product: normalizeExtractedProduct(parsed, params.categories),
-        };
-      }
-
-      if (useJsonMime && attempt.status === 400 && /response_mime_type|json/i.test(attempt.message)) {
-        continue;
-      }
-
-      errors.push(attempt.message);
-      if (attempt.status === 401 || attempt.status === 403) {
-        throw new Error(errors.join(' | '));
-      }
-      break;
-    }
-  }
-
-  throw new Error(errors.join(' | ') || 'Gemini extraction failed');
+  return {
+    transcript: resolvedTranscript,
+    modelUsed,
+    product: normalizeExtractedProduct(parsed, params.categories),
+  };
 }

@@ -341,4 +341,115 @@ describe('Admin Side: Handwritten & Digital Invoice Product Parser', () => {
     expect(apiSrc).toContain('images: z.array(z.string().min(1)).optional().default([])');
     expect(apiSrc).not.toContain('At least one image URL is required');
   });
+
+  it('cascades across all Gemini 3.5/3.8/4/Gemma models past deprecated 404 and busy 503/429 models', async () => {
+    process.env.GEMINI_API_KEY = 'test-gemini-cascade-key-999999';
+
+    const attemptedModels: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/v1beta/models?key=')) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              // Include deprecated 2.5 first in API list plus modern 3.5/3.8/4 + Gemma
+              { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-flash-latest', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-4-neon', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-4-hydrogen', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemma-3-27b-it', supportedGenerationMethods: ['generateContent'] },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      const modelMatch = url.match(/\/models\/([^:]+):generateContent/);
+      const modelId = decodeURIComponent(modelMatch?.[1] || '');
+      attemptedModels.push(modelId);
+
+      // Simulate 503 overload on top Flash models and 403 tier gate on Neon, succeeding on gemini-4-hydrogen
+      if (
+        modelId === 'gemini-3.5-flash-lite' ||
+        modelId === 'gemini-3.8-flash' ||
+        modelId === 'gemini-flash-latest'
+      ) {
+        return new Response(
+          JSON.stringify({
+            error: { code: 503, message: 'High demand temporary spike' },
+          }),
+          { status: 503 }
+        );
+      }
+      if (modelId === 'gemini-4-neon') {
+        return new Response(
+          JSON.stringify({
+            error: { code: 403, message: 'Model requires paid tier' },
+          }),
+          { status: 403 }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      invoice: {
+                        supplierName: 'Shree Gurudatta Enterprises',
+                        invoiceType: 'digital',
+                        warnings: [],
+                      },
+                      items: [
+                        {
+                          lineNumber: 1,
+                          title: 'W B Marker Green',
+                          mrp: 30,
+                          quantity: 10,
+                          purchaseRate: 17.8,
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    });
+    global.fetch = fetchMock as typeof fetch;
+
+    mocks.getCurrentUserMock.mockResolvedValueOnce({ id: 'admin-1', email: 'admin@store.com' });
+    mocks.isAdminEmailMock.mockResolvedValueOnce(true);
+
+    const form = new FormData();
+    form.append('invoiceFile', new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }), 'bill.jpg');
+
+    const res = await POST(
+      new NextRequest('http://localhost/api/admin/products/invoice-extract', {
+        method: 'POST',
+        body: form,
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(body.providerUsed).toBe('gemini');
+    expect(body.modelUsed).toBe('gemini-4-hydrogen');
+    expect(body.items[0].mrp).toBe(30);
+    expect(body.items[0].price).toBe(30);
+
+    // Deprecated 2.5 models were NOT placed ahead of modern 3.5/3.8/4 models
+    expect(attemptedModels).not.toContain('gemini-2.5-flash');
+    expect(attemptedModels[0]).toBe('gemini-3.5-flash-lite');
+    expect(attemptedModels).toContain('gemini-4-hydrogen');
+  });
 });

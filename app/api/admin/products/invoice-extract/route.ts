@@ -265,7 +265,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error: providerErrors[0] || 'Could not extract line items from this invoice.',
+        error: providerErrors.join(' | ') || 'Could not extract line items from this invoice.',
       },
       { status: 502 }
     );
