@@ -986,15 +986,18 @@ export async function extractInvoiceWithGroq(params: {
       (params.fileMimeType || '').startsWith('image/')
   );
 
-  // Discover active Groq models
+  // Discover active Groq models dynamically; fall back to current Groq Vision docs models
   let visionModels: string[] = [
-    'meta-llama/llama-4-scout-17b-16e-instruct',
-    'meta-llama/llama-4-maverick-17b-128e-instruct',
+    'qwen/qwen3.8-27b',
+    'meta-models/muse-spark-open',
   ];
   let textModels: string[] = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b'];
 
+  const modelAbort = new AbortController();
+  const modelTimer = setTimeout(() => modelAbort.abort(), 3_000);
   try {
     const modelsRes = await fetch('https://api.groq.com/openai/v1/models', {
+      signal: modelAbort.signal,
       headers: { Authorization: `Bearer ${params.apiKey}` },
     });
     if (modelsRes.ok) {
@@ -1004,15 +1007,23 @@ export async function extractInvoiceWithGroq(params: {
       const ids = (mData.data || [])
         .filter((m) => m.active !== false && Boolean(m.id))
         .map((m) => m.id!);
-      const discoveredVision = ids.filter((id) => /llama-4|vision|llava/i.test(id));
-      if (discoveredVision.length > 0) visionModels = discoveredVision;
+      const discoveredVision = ids.filter(
+        (id) =>
+          !/whisper|guard|tts|playai|orpheus|safeguard|embed/i.test(id) &&
+          /qwen.*(?:3\.8|vl)|muse-spark|llama-4|vision|llava|pixtral|multimodal/i.test(id)
+      );
+      if (discoveredVision.length > 0) {
+        visionModels = discoveredVision;
+      }
       const discoveredText = ids.filter(
-        (id) => !/whisper|guard|tts|playai|orpheus|safeguard/i.test(id)
+        (id) => !/whisper|guard|tts|playai|orpheus|safeguard|embed/i.test(id)
       );
       if (discoveredText.length > 0) textModels = discoveredText.slice(0, 4);
     }
   } catch {
-    // Use default lists
+    // Use current documented default lists
+  } finally {
+    clearTimeout(modelTimer);
   }
 
   if (params.fileBuffer && !hasImage && !params.rawText) {

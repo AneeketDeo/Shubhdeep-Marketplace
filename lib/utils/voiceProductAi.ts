@@ -45,6 +45,7 @@ export function isConfiguredApiKey(value?: string | null): boolean {
 export function parseAiJsonObject(text: string): Record<string, unknown> {
   const cleaned = text
     .trim()
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/```\s*$/i, '')
@@ -514,12 +515,13 @@ export async function extractWithGroqLlm(
 export const LATEST_GEMINI_CASCADE_MODELS = [
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
-  'gemini-4-hydrogen',
+  'gemini-3.6-flash',
   'gemini-3.5-flash',
+  'gemini-flash-latest',
+  'gemini-flash-lite-latest',
   'gemini-3-flash',
   'gemini-3-flash-preview',
-  'gemini-flash-lite-latest',
-  'gemini-flash-latest',
+  'gemini-4-hydrogen',
   'gemini-4-neon',
   'gemini-4-carbon',
   'gemini-pro-latest',
@@ -682,7 +684,7 @@ export async function generateGeminiJsonWithCascade(params: {
   deadlineMs?: number;
 }): Promise<{ parsed: Record<string, unknown>; modelUsed: string }> {
   const cascadeStart = Date.now();
-  const perAttemptTimeoutMs = params.perAttemptTimeoutMs ?? 12_000;
+  const baseAttemptTimeoutMs = params.perAttemptTimeoutMs ?? (params.hasBinaryAttachment ? 8_500 : 8_000);
   const maxTotalMs = params.maxTotalMs ?? 45_000;
   const effectiveDeadline =
     params.deadlineMs !== undefined
@@ -694,7 +696,7 @@ export async function generateGeminiJsonWithCascade(params: {
   const configuredOverride = (process.env.GEMINI_MODEL || '').trim();
 
   // Combine discovered active models with current documented defaults so deprecated
-  // models never crowd out modern Gemini 3.5/3.8/4 tiers.
+  // models never crowd out modern Gemini 3.5/3.6/3.8/4 tiers.
   const orderedPool =
     discovered.length > 0
       ? [
@@ -711,6 +713,7 @@ export async function generateGeminiJsonWithCascade(params: {
   const errors: string[] = [];
   const transientCandidates: string[] = [];
   let rateLimitHits = 0;
+  let consecutiveTimeouts = 0;
 
   const attemptModel = async (
     model: string
@@ -724,16 +727,20 @@ export async function generateGeminiJsonWithCascade(params: {
         return null;
       }
 
+      const dynamicTimeout =
+        consecutiveTimeouts >= 2 ? Math.min(baseAttemptTimeoutMs, 6_000) : baseAttemptTimeoutMs;
+
       const attempt = await callGeminiModel({
         apiKey: params.apiKey,
         model,
         parts: params.parts,
         useJsonMime,
         temperature,
-        timeoutMs: Math.min(perAttemptTimeoutMs, Math.max(1500, remainingMs - 400)),
+        timeoutMs: Math.min(dynamicTimeout, Math.max(1500, remainingMs - 400)),
       });
 
       if (attempt.ok) {
+        consecutiveTimeouts = 0;
         const content =
           attempt.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
         if (!content.trim()) {
@@ -758,6 +765,11 @@ export async function generateGeminiJsonWithCascade(params: {
       }
 
       errors.push(attempt.message);
+      if (attempt.status === 504 || /timed out/i.test(attempt.message)) {
+        consecutiveTimeouts += 1;
+      } else {
+        consecutiveTimeouts = 0;
+      }
 
       if (
         attempt.status === 401 ||
@@ -794,10 +806,18 @@ export async function generateGeminiJsonWithCascade(params: {
     }
     const success = await attemptModel(model);
     if (success) return success;
+    if (consecutiveTimeouts >= 3) {
+      errors.push('Stopped Gemini cascade after 3 consecutive model timeouts to preserve fallback budget.');
+      break;
+    }
   }
 
-  // Brief retry once on top transient candidate if overload hit across all models
-  if (transientCandidates.length > 0 && effectiveDeadline - Date.now() > 3500) {
+  // Brief retry once on top transient candidate if overload (503/429) hit without systemic timeouts
+  if (
+    consecutiveTimeouts < 3 &&
+    transientCandidates.length > 0 &&
+    effectiveDeadline - Date.now() > 3500
+  ) {
     await new Promise((resolve) => setTimeout(resolve, 650));
     const retryTarget = transientCandidates[0];
     const retrySuccess = await attemptModel(retryTarget);

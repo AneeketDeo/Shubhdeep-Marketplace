@@ -283,6 +283,10 @@ export async function POST(req: NextRequest) {
       (preferredProvider === 'auto' && geminiConfigured);
 
     if (preferGeminiFirst && geminiConfigured && Date.now() < requestDeadlineMs - 1500) {
+      // Reserve at least 18s for Groq Vision fallback if both keys are configured
+      const geminiDeadlineMs = groqConfigured
+        ? Math.min(requestDeadlineMs, startedAt + 34_000)
+        : requestDeadlineMs;
       try {
         const result = await extractInvoiceWithGemini({
           apiKey: geminiKey,
@@ -294,7 +298,7 @@ export async function POST(req: NextRequest) {
           sourceType,
           sourceFileName,
           pageNumber,
-          deadlineMs: requestDeadlineMs,
+          deadlineMs: geminiDeadlineMs,
         });
         await logAppEvent({
           level: 'info',

@@ -800,4 +800,104 @@ describe('PDF Invoice Upload, Validation, Grouping, Deduplication & Safe Import 
     expect(result.modelUsed).toBe('gemini-3.8-flash');
     expect(result.parsed.supplierName).toBe('Recovered');
   });
+
+  it('bails out after 3 consecutive Gemini timeouts and falls back cleanly to active Groq Vision models (qwen3.8-27b)', async () => {
+    process.env.GEMINI_API_KEY = 'AIzaTimeoutFallbackKey11';
+    process.env.GROQ_API_KEY = 'gsk_test_groq_vision_key_999';
+
+    let geminiPostAttempts = 0;
+    const groqAttemptedModels: string[] = [];
+
+    global.fetch = vi.fn(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('generativelanguage.googleapis.com') && url.includes('/models?')) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.6-flash', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.5-flash', supportedGenerationMethods: ['generateContent'] },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('generativelanguage.googleapis.com')) {
+        geminiPostAttempts += 1;
+        const abortErr = new Error('The operation was aborted.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      if (url.includes('api.groq.com/openai/v1/models')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: 'llama-3.3-70b-versatile', active: true },
+              { id: 'qwen/qwen3.8-27b', active: true },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('api.groq.com/openai/v1/chat/completions')) {
+        const body = JSON.parse(String(init?.body || '{}'));
+        groqAttemptedModels.push(body.model);
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: `<think>Inspecting invoice lines...</think>${JSON.stringify({
+                    invoice: {
+                      supplierName: 'Swarajya Enterprises',
+                      invoiceNumber: 'SE-999',
+                      invoiceDate: '16/12/2026',
+                      invoiceType: 'digital',
+                      invoiceTotal: 500,
+                      warnings: [],
+                    },
+                    items: [
+                      {
+                        title: 'Polo Gold Paint 10ml MRP 25/-',
+                        quantity: 4,
+                        mrp: 25,
+                        sellingPrice: 25,
+                      },
+                    ],
+                  })}`,
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    }) as typeof fetch;
+
+    mocks.getCurrentUserMock.mockResolvedValueOnce({ id: 'admin-1', email: 'admin@store.com' });
+    mocks.isAdminEmailMock.mockResolvedValueOnce(true);
+
+    const form = new FormData();
+    form.append('invoiceFile', new Blob([VALID_JPEG_BYTES], { type: 'image/jpeg' }), 'page5.jpg');
+    form.append('sourceType', 'pdf_page');
+    form.append('pageNumber', '5');
+
+    const res = await POST(
+      new NextRequest('http://localhost/api/admin/products/invoice-extract', {
+        method: 'POST',
+        body: form,
+      })
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.ok).toBe(true);
+    expect(data.providerUsed).toBe('groq-vision');
+    expect(data.modelUsed).toBe('qwen/qwen3.8-27b');
+    expect(geminiPostAttempts).toBe(3); // Bailed cleanly after 3 timeouts to preserve Groq fallback time
+    expect(groqAttemptedModels).toEqual(['qwen/qwen3.8-27b']);
+    expect(data.items[0].title).toBe('Polo Gold Paint 10ml');
+    expect(data.items[0].price).toBe(25);
+  });
 });

@@ -329,7 +329,8 @@ export function InvoiceProductParser({
 
   const parseSingleGroup = async (
     targetGroup: InvoiceGroup,
-    sourceTypeOverride?: 'image' | 'pdf_page'
+    sourceTypeOverride?: 'image' | 'pdf_page',
+    allowTransientRetry = false
   ) => {
     setGroups((prev) =>
       prev.map((g) =>
@@ -384,6 +385,20 @@ export function InvoiceProductParser({
       );
     } catch (err: any) {
       const msg = err?.message || `Failed to parse Page ${targetGroup.pageNumber}`;
+      const isTransient =
+        err?.status === 429 ||
+        err?.status === 502 ||
+        err?.status === 503 ||
+        err?.status === 504 ||
+        /high demand|timed out|timeout|429|503|rate limit|quota/i.test(msg);
+
+      if (allowTransientRetry && isTransient) {
+        const retryWaitMs = 1500 + Math.floor(Math.random() * 1000);
+        await new Promise((r) => setTimeout(r, retryWaitMs));
+        await parseSingleGroup(targetGroup, sourceTypeOverride, false);
+        return;
+      }
+
       setGroups((prev) =>
         prev.map((g) =>
           g.groupId === targetGroup.groupId
@@ -519,17 +534,20 @@ export function InvoiceProductParser({
         const queue = initialGroups.filter((g) => g.status === 'queued');
         let nextIndex = 0;
 
-        const worker = async () => {
+        const worker = async (workerIdx: number) => {
+          if (workerIdx > 0) {
+            await new Promise((r) => setTimeout(r, workerIdx * 700));
+          }
           while (nextIndex < queue.length) {
             const currentIdx = nextIndex++;
             const target = queue[currentIdx];
             if (!target) break;
-            await parseSingleGroup(target, 'pdf_page');
+            await parseSingleGroup(target, 'pdf_page', true);
           }
         };
 
         const workerCount = Math.min(PDF_PARSE_CONCURRENCY, Math.max(1, queue.length));
-        await Promise.all(Array.from({ length: workerCount }, () => worker()));
+        await Promise.all(Array.from({ length: workerCount }, (_, idx) => worker(idx)));
 
         showToast(
           `Processed ${renderedPages.length} PDF page(s). Review grouped invoices below.`,
