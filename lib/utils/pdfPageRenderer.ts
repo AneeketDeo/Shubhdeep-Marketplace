@@ -225,6 +225,11 @@ export async function renderPdfFileToPageImages(
       const imageBlob = await encodeCanvasUnderLimit(canvas, maxPageImageBytes);
       const previewUrl = URL.createObjectURL(imageBlob);
 
+      // Release per-page canvas bitmap & pdf.js resources immediately so large (up to 20 MB) PDFs stay low-memory
+      canvas.width = 0;
+      canvas.height = 0;
+      page.cleanup?.();
+
       rendered.push({
         pageNumber: pageNum,
         totalPages,

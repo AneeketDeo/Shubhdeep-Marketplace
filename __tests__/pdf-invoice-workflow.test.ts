@@ -181,15 +181,15 @@ describe('PDF Invoice Upload, Validation, Grouping, Deduplication & Safe Import 
     ]);
   });
 
-  it('enforces configurable limits (10 MB, 20 pages) and strict server image validation', async () => {
-    expect(DEFAULT_INVOICE_MAX_PDF_BYTES).toBe(10 * 1024 * 1024);
+  it('enforces configurable limits (20 MB, 20 pages) and strict server image validation', async () => {
+    expect(DEFAULT_INVOICE_MAX_PDF_BYTES).toBe(20 * 1024 * 1024);
     expect(DEFAULT_INVOICE_MAX_PDF_PAGES).toBe(20);
     expect(INVOICE_MAX_PAGE_IMAGE_BYTES).toBe(4_400_000);
 
-    process.env.INVOICE_MAX_PDF_BYTES = String(15 * 1024 * 1024);
+    process.env.INVOICE_MAX_PDF_BYTES = String(25 * 1024 * 1024);
     process.env.INVOICE_MAX_PDF_PAGES = '25';
     expect(getInvoiceUploadLimits()).toEqual({
-      maxPdfBytes: 15 * 1024 * 1024,
+      maxPdfBytes: 25 * 1024 * 1024,
       maxPdfPages: 25,
       maxPageImageBytes: 4_400_000,
     });

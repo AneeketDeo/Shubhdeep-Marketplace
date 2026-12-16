@@ -1,4 +1,4 @@
-export const DEFAULT_INVOICE_MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB
+export const DEFAULT_INVOICE_MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB
 export const DEFAULT_INVOICE_MAX_PDF_PAGES = 20;
 export const INVOICE_MAX_PAGE_IMAGE_BYTES = 4_400_000; // Safely below Vercel's 4.5 MB request cap
 
