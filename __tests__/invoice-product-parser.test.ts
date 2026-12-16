@@ -308,7 +308,13 @@ describe('Admin Side: Handwritten & Digital Invoice Product Parser', () => {
     mocks.getCurrentUserMock.mockResolvedValueOnce({ id: 'admin-1', email: 'admin@store.com' });
     mocks.isAdminEmailMock.mockResolvedValueOnce(true);
     const form = new FormData();
-    form.append('invoiceFile', new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }), 'bill.jpg');
+    form.append(
+      'invoiceFile',
+      new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01])], {
+        type: 'image/jpeg',
+      }),
+      'bill.jpg'
+    );
 
     const visionPost = await POST(
       new NextRequest('http://localhost/api/admin/products/invoice-extract', {
@@ -431,7 +437,13 @@ describe('Admin Side: Handwritten & Digital Invoice Product Parser', () => {
     mocks.isAdminEmailMock.mockResolvedValueOnce(true);
 
     const form = new FormData();
-    form.append('invoiceFile', new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }), 'bill.jpg');
+    form.append(
+      'invoiceFile',
+      new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01])], {
+        type: 'image/jpeg',
+      }),
+      'bill.jpg'
+    );
 
     const res = await POST(
       new NextRequest('http://localhost/api/admin/products/invoice-extract', {

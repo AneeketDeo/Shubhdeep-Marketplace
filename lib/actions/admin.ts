@@ -543,81 +543,327 @@ export async function deleteCategory(
   return { success: true };
 }
 
+export type InvoiceCreateItemInput = ProductInput & {
+  clientRowId?: string;
+};
+
 export type InvoiceRestockInput = {
+  clientRowId?: string;
   productId: string;
+  title?: string;
   addStock: number;
   price?: number;
   mrp?: number | null;
 };
 
+export type InvoiceImportRecordInput = {
+  supplierName: string;
+  invoiceNumber: string;
+  pageNumber?: number;
+  itemCount: number;
+};
+
+export type InvoiceFailedItem = {
+  rowId: string;
+  title: string;
+  error: string;
+};
+
+async function recordImportedInvoiceFingerprints(
+  adminSupabase: ReturnType<typeof createAdminClient>,
+  records: InvoiceImportRecordInput[]
+): Promise<void> {
+  if (!Array.isArray(records) || records.length === 0) return;
+  try {
+    const valid = records.filter((r) => String(r.invoiceNumber || '').trim().length > 0);
+    if (valid.length === 0) return;
+
+    const { data: currentRow } = await adminSupabase
+      .from('settings')
+      .select('value')
+      .eq('key', 'imported_invoice_fingerprints')
+      .maybeSingle();
+
+    const existingList = Array.isArray(currentRow?.value)
+      ? (currentRow.value as Array<Record<string, unknown>>)
+      : [];
+
+    const nowIso = new Date().toISOString();
+    const byKey = new Map<string, Record<string, unknown>>();
+    for (const item of existingList) {
+      if (item && typeof item === 'object' && item.invoiceNumber) {
+        const key = `${String(item.supplierName || '').toLowerCase().replace(/[^a-z0-9]/g, '')}::${String(item.invoiceNumber).toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+        byKey.set(key, item);
+      }
+    }
+
+    for (const rec of valid) {
+      const supplierName = String(rec.supplierName || '').trim();
+      const invoiceNumber = String(rec.invoiceNumber || '').trim();
+      const key = `${supplierName.toLowerCase().replace(/[^a-z0-9]/g, '')}::${invoiceNumber.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+      byKey.set(key, {
+        supplierName,
+        invoiceNumber,
+        itemCount: rec.itemCount,
+        importedAt: nowIso,
+      });
+    }
+
+    const updated = Array.from(byKey.values()).slice(-500);
+    await adminSupabase
+      .from('settings')
+      .upsert(
+        { key: 'imported_invoice_fingerprints', value: updated },
+        { onConflict: 'key' }
+      );
+  } catch {
+    // Non-fatal if settings table unavailable
+  }
+}
+
 /**
  * Imports confirmed invoice line items:
  * - Creates selected new items (reusing duplicate & metadata validation)
- * - Increments stock (and optionally updates price/MRP) for matched existing products
+ * - Accumulates stock (and optionally updates price/MRP) for matched existing products
+ * - Reports exact succeededRowIds & failedItems so retrying never double-restocks succeeded items
  */
 export async function importInvoiceProducts(params: {
-  createItems: ProductInput[];
+  createItems: InvoiceCreateItemInput[];
   restockItems: InvoiceRestockInput[];
+  invoiceRecords?: InvoiceImportRecordInput[];
 }): Promise<{
   success: boolean;
+  partialSuccess?: boolean;
   created: number;
   restocked: number;
   failed: number;
+  succeededRowIds: string[];
+  failedItems: InvoiceFailedItem[];
   duplicateErrors: string[];
   error?: string;
 }> {
   try {
     await assertAdmin();
   } catch (err: any) {
+    const failedItems: InvoiceFailedItem[] = [
+      ...(params.createItems || []).map((c, idx) => ({
+        rowId: c.clientRowId || `create-${idx}`,
+        title: c.title || `Item #${idx + 1}`,
+        error: err.message || 'Unauthorized',
+      })),
+      ...(params.restockItems || []).map((r, idx) => ({
+        rowId: r.clientRowId || `restock-${idx}`,
+        title: r.title || r.productId,
+        error: err.message || 'Unauthorized',
+      })),
+    ];
     return {
       success: false,
       created: 0,
       restocked: 0,
-      failed: (params.createItems?.length || 0) + (params.restockItems?.length || 0),
+      failed: failedItems.length,
+      succeededRowIds: [],
+      failedItems,
       duplicateErrors: [],
       error: err.message || 'Unauthorized',
     };
   }
 
+  const adminSupabase = createAdminClient();
   let created = 0;
   let restocked = 0;
   let failed = 0;
+  const succeededRowIds: string[] = [];
+  const failedItems: InvoiceFailedItem[] = [];
   const duplicateErrors: string[] = [];
   let fatalError: string | undefined;
 
   if (Array.isArray(params.createItems) && params.createItems.length > 0) {
-    const bulkRes = await bulkCreateProducts(params.createItems);
-    created = bulkRes.created || 0;
-    failed += bulkRes.failed || 0;
-    if (Array.isArray(bulkRes.duplicateErrors)) {
-      duplicateErrors.push(...bulkRes.duplicateErrors);
-    }
-    if (!bulkRes.success && bulkRes.error && created === 0) {
-      fatalError = bulkRes.error;
+    const existingCatalog = await fetchExistingCatalogIdentities(adminSupabase);
+    const seenTitleKeys = new Set<string>(
+      existingCatalog.map((item) => normalizeTitleKey(item.title)).filter(Boolean)
+    );
+    const seenSkuKeys = new Set<string>(
+      existingCatalog.map((item) => normalizeIdentifierKey(item.sku)).filter(Boolean)
+    );
+    const seenIsbnKeys = new Set<string>(
+      existingCatalog.map((item) => normalizeIdentifierKey(item.isbn)).filter(Boolean)
+    );
+
+    const acceptedEntries: Array<{ input: InvoiceCreateItemInput; rowId: string }> = [];
+
+    params.createItems.forEach((p, idx) => {
+      const rowId = p.clientRowId || `create-${idx}`;
+      const titleKey = normalizeTitleKey(p.title || '');
+      const skuKey = normalizeIdentifierKey(p.sku);
+      const isbnKey = normalizeIdentifierKey(p.isbn);
+
+      if (titleKey && seenTitleKeys.has(titleKey)) {
+        const msg = `Duplicate product title "${p.title}" already exists in catalog or batch`;
+        duplicateErrors.push(msg);
+        failedItems.push({ rowId, title: p.title, error: msg });
+        failed += 1;
+        return;
+      }
+      if (skuKey && seenSkuKeys.has(skuKey)) {
+        const msg = `Duplicate SKU "${p.sku}" already assigned`;
+        duplicateErrors.push(msg);
+        failedItems.push({ rowId, title: p.title, error: msg });
+        failed += 1;
+        return;
+      }
+      if (isbnKey && seenIsbnKeys.has(isbnKey)) {
+        const msg = `Duplicate ISBN "${p.isbn}" already assigned`;
+        duplicateErrors.push(msg);
+        failedItems.push({ rowId, title: p.title, error: msg });
+        failed += 1;
+        return;
+      }
+
+      if (titleKey) seenTitleKeys.add(titleKey);
+      if (skuKey) seenSkuKeys.add(skuKey);
+      if (isbnKey) seenIsbnKeys.add(isbnKey);
+      acceptedEntries.push({ input: p, rowId });
+    });
+
+    if (acceptedEntries.length > 0) {
+      const toRowPayload = (p: InvoiceCreateItemInput) => {
+        const sanitizedVariants = sanitizeVariantOptions(p.variants);
+        return {
+          title: p.title.trim(),
+          description: p.description,
+          price: p.price,
+          stock: p.stock,
+          category_id: p.category_id,
+          images: p.images,
+          ...(p.mrp !== undefined ? { mrp: p.mrp } : {}),
+          ...(sanitizedVariants ? { variants: sanitizedVariants } : {}),
+        };
+      };
+
+      const normalizedRows = acceptedEntries.map((e) => toRowPayload(e.input));
+      let { error, data } = await adminSupabase
+        .from('products')
+        .insert(normalizedRows)
+        .select();
+
+      if (
+        error &&
+        (isMissingColumnError(error, 'variants') || error.message?.toLowerCase().includes('mrp'))
+      ) {
+        const stripMrp = error.message?.toLowerCase().includes('mrp');
+        const stripped = normalizedRows.map((row) => {
+          const copy: Record<string, unknown> = { ...row };
+          delete copy.variants;
+          if (stripMrp) delete copy.mrp;
+          return copy;
+        });
+        const retry = await adminSupabase.from('products').insert(stripped).select();
+        error = retry.error;
+        data = retry.data;
+      }
+
+      if (!error && Array.isArray(data)) {
+        created = data.length;
+        for (const entry of acceptedEntries) {
+          succeededRowIds.push(entry.rowId);
+        }
+        const variantEntries = data.map((createdRow: { id: string }, index: number) => ({
+          id: createdRow.id,
+          variants: acceptedEntries[index]?.input?.variants ?? null,
+        }));
+        const metaEntries = data.map((createdRow: { id: string }, index: number) => ({
+          id: createdRow.id,
+          meta: sanitizeCatalogMetadata(acceptedEntries[index]?.input),
+        }));
+        await Promise.all([
+          saveBulkProductVariants(variantEntries),
+          saveBulkCatalogMetadata(metaEntries),
+        ]);
+      } else {
+        // Fallback to per-row insert so valid items still succeed and exact failing items report cleanly
+        for (const entry of acceptedEntries) {
+          const rowPayload = toRowPayload(entry.input);
+          let { data: singleData, error: singleErr } = await adminSupabase
+            .from('products')
+            .insert(rowPayload)
+            .select('id')
+            .single();
+
+          if (
+            singleErr &&
+            (isMissingColumnError(singleErr, 'variants') ||
+              singleErr.message?.toLowerCase().includes('mrp'))
+          ) {
+            const stripped: Record<string, unknown> = { ...rowPayload };
+            delete stripped.variants;
+            if (singleErr.message?.toLowerCase().includes('mrp')) delete stripped.mrp;
+            const retrySingle = await adminSupabase
+              .from('products')
+              .insert(stripped)
+              .select('id')
+              .single();
+            singleErr = retrySingle.error;
+            singleData = retrySingle.data;
+          }
+
+          if (singleErr || !singleData) {
+            const errMsg = singleErr?.message || error?.message || 'Failed to insert product';
+            failed += 1;
+            fatalError = fatalError || errMsg;
+            failedItems.push({ rowId: entry.rowId, title: entry.input.title, error: errMsg });
+          } else {
+            created += 1;
+            succeededRowIds.push(entry.rowId);
+            await Promise.all([
+              saveBulkProductVariants([
+                { id: singleData.id, variants: entry.input.variants ?? null },
+              ]),
+              saveBulkCatalogMetadata([
+                { id: singleData.id, meta: sanitizeCatalogMetadata(entry.input) },
+              ]),
+            ]);
+          }
+        }
+      }
     }
   }
 
   if (Array.isArray(params.restockItems) && params.restockItems.length > 0) {
-    const adminSupabase = createAdminClient();
-    const targetIds = params.restockItems.map((r) => r.productId).filter(Boolean);
+    const targetIds = Array.from(
+      new Set(params.restockItems.map((r) => r.productId).filter(Boolean))
+    );
     const { data: existingRows, error: fetchErr } = await adminSupabase
       .from('products')
-      .select('id, stock, price, mrp')
+      .select('id, title, stock, price, mrp')
       .in('id', targetIds);
 
     if (fetchErr) {
       failed += params.restockItems.length;
       fatalError = fatalError || fetchErr.message;
+      for (const item of params.restockItems) {
+        failedItems.push({
+          rowId: item.clientRowId || item.productId,
+          title: item.title || item.productId,
+          error: fetchErr.message,
+        });
+      }
     } else {
       const existingMap = new Map<
         string,
-        { id: string; stock: number; price: number; mrp?: number | null }
-      >((existingRows || []).map((row: any) => [row.id, row]));
+        { id: string; title?: string; stock: number; price: number; mrp?: number | null }
+      >((existingRows || []).map((row: any) => [row.id, { ...row }]));
 
       for (const item of params.restockItems) {
+        const rowId = item.clientRowId || item.productId;
         const current = existingMap.get(item.productId);
         if (!current) {
           failed += 1;
+          failedItems.push({
+            rowId,
+            title: item.title || item.productId,
+            error: 'Matching catalog product not found',
+          });
           continue;
         }
         const addQty = Math.max(0, Math.round(Number(item.addStock) || 0));
@@ -639,11 +885,23 @@ export async function importInvoiceProducts(params: {
         if (updErr) {
           failed += 1;
           fatalError = fatalError || updErr.message;
+          failedItems.push({
+            rowId,
+            title: item.title || current.title || item.productId,
+            error: updErr.message,
+          });
         } else {
+          // Accumulate stock so subsequent invoices in the same import don't overwrite prior restocks
+          current.stock = nextStock;
           restocked += 1;
+          succeededRowIds.push(rowId);
         }
       }
     }
+  }
+
+  if (succeededRowIds.length > 0 && Array.isArray(params.invoiceRecords)) {
+    await recordImportedInvoiceFingerprints(adminSupabase, params.invoiceRecords);
   }
 
   revalidateStoreAndAdmin();
@@ -651,9 +909,12 @@ export async function importInvoiceProducts(params: {
   const anySuccess = created > 0 || restocked > 0;
   return {
     success: anySuccess,
+    partialSuccess: anySuccess && failed > 0,
     created,
     restocked,
     failed,
+    succeededRowIds,
+    failedItems,
     duplicateErrors,
     error: anySuccess ? undefined : fatalError || duplicateErrors[0] || 'No items imported',
   };

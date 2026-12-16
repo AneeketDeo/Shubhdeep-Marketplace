@@ -605,7 +605,10 @@ async function callGeminiModel(params: {
   useJsonMime: boolean;
   temperature: number;
   timeoutMs: number;
-}): Promise<{ ok: true; data: any } | { ok: false; status: number; message: string }> {
+}): Promise<
+  | { ok: true; data: any }
+  | { ok: false; status: number; message: string; retryAfterMs?: number }
+> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     params.model
   )}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
@@ -634,9 +637,16 @@ async function callGeminiModel(params: {
     }
 
     const errText = await res.text();
+    const retryAfterRaw = res.headers?.get?.('retry-after');
+    const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : NaN;
+    const retryAfterMs =
+      Number.isFinite(retryAfterSec) && retryAfterSec > 0
+        ? Math.min(Math.round(retryAfterSec * 1000), 3000)
+        : undefined;
     return {
       ok: false,
       status: res.status,
+      retryAfterMs,
       message: `Gemini (${params.model}) (${res.status}): ${formatCleanAiError(errText)}`,
     };
   } catch (err: unknown) {
@@ -669,10 +679,15 @@ export async function generateGeminiJsonWithCascade(params: {
   hasBinaryAttachment?: boolean;
   perAttemptTimeoutMs?: number;
   maxTotalMs?: number;
+  deadlineMs?: number;
 }): Promise<{ parsed: Record<string, unknown>; modelUsed: string }> {
   const cascadeStart = Date.now();
-  const perAttemptTimeoutMs = params.perAttemptTimeoutMs ?? 15_000;
-  const maxTotalMs = params.maxTotalMs ?? 50_000;
+  const perAttemptTimeoutMs = params.perAttemptTimeoutMs ?? 12_000;
+  const maxTotalMs = params.maxTotalMs ?? 45_000;
+  const effectiveDeadline =
+    params.deadlineMs !== undefined
+      ? Math.min(params.deadlineMs, cascadeStart + maxTotalMs)
+      : cascadeStart + maxTotalMs;
   const temperature = params.temperature ?? 0.2;
 
   const discovered = await discoverGeminiModels(params.apiKey);
@@ -695,6 +710,7 @@ export async function generateGeminiJsonWithCascade(params: {
 
   const errors: string[] = [];
   const transientCandidates: string[] = [];
+  let rateLimitHits = 0;
 
   const attemptModel = async (
     model: string
@@ -703,7 +719,8 @@ export async function generateGeminiJsonWithCascade(params: {
     const mimeModes = isGemma ? [false] : [true, false];
 
     for (const useJsonMime of mimeModes) {
-      if (Date.now() - cascadeStart >= maxTotalMs) {
+      const remainingMs = effectiveDeadline - Date.now();
+      if (remainingMs <= 1200) {
         return null;
       }
 
@@ -713,7 +730,7 @@ export async function generateGeminiJsonWithCascade(params: {
         parts: params.parts,
         useJsonMime,
         temperature,
-        timeoutMs: perAttemptTimeoutMs,
+        timeoutMs: Math.min(perAttemptTimeoutMs, Math.max(1500, remainingMs - 400)),
       });
 
       if (attempt.ok) {
@@ -750,7 +767,17 @@ export async function generateGeminiJsonWithCascade(params: {
         throw new Error(errors.join(' | '));
       }
 
-      if (attempt.status === 429 || attempt.status === 503 || attempt.status === 504) {
+      if (attempt.status === 429) {
+        rateLimitHits += 1;
+        transientCandidates.push(model);
+        const backoff = Math.min(
+          attempt.retryAfterMs ?? 500 * Math.pow(2, Math.min(rateLimitHits - 1, 2)),
+          2200
+        );
+        if (effectiveDeadline - Date.now() > backoff + 2000) {
+          await new Promise((resolve) => setTimeout(resolve, backoff));
+        }
+      } else if (attempt.status === 503 || attempt.status === 504) {
         transientCandidates.push(model);
       }
 
@@ -761,7 +788,7 @@ export async function generateGeminiJsonWithCascade(params: {
   };
 
   for (const model of candidateModels) {
-    if (Date.now() - cascadeStart >= maxTotalMs) {
+    if (effectiveDeadline - Date.now() <= 1500) {
       errors.push('Cascade timeout budget reached before remaining models could run.');
       break;
     }
@@ -770,7 +797,7 @@ export async function generateGeminiJsonWithCascade(params: {
   }
 
   // Brief retry once on top transient candidate if overload hit across all models
-  if (transientCandidates.length > 0 && Date.now() - cascadeStart < maxTotalMs - 3000) {
+  if (transientCandidates.length > 0 && effectiveDeadline - Date.now() > 3500) {
     await new Promise((resolve) => setTimeout(resolve, 650));
     const retryTarget = transientCandidates[0];
     const retrySuccess = await attemptModel(retryTarget);

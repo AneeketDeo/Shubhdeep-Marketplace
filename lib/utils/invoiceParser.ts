@@ -23,13 +23,20 @@ export type ExistingCatalogProductSummary = Pick<
 
 export type InvoiceImportAction = 'create' | 'restock' | 'skip';
 
+export type InvoiceSourceType = 'image' | 'pdf_page' | 'text';
+
 export type InvoiceHeaderMetadata = {
   supplierName: string;
   invoiceNumber: string;
   invoiceDate: string;
-  invoiceType: 'digital' | 'handwritten' | 'mixed' | 'text';
+  invoiceType: 'digital' | 'handwritten' | 'mixed' | 'text' | 'non_invoice';
   invoiceTotal: number | null;
   warnings: string[];
+  isNonInvoice?: boolean;
+  skipReason?: string;
+  sourceFileName?: string;
+  pageNumber?: number;
+  sourceType?: InvoiceSourceType;
 };
 
 export type ParsedInvoiceItem = ProductCatalogMetadata & {
@@ -60,6 +67,12 @@ export type ParsedInvoiceItem = ProductCatalogMetadata & {
   matchReason: 'title' | 'sku' | 'isbn' | null;
   action: InvoiceImportAction;
   selected: boolean;
+  sourceFileName?: string;
+  pageNumber?: number;
+  invoiceNumber?: string;
+  invoiceGroupId?: string;
+  imported?: boolean;
+  importError?: string;
 };
 
 export type ExtractedInvoiceResult = {
@@ -735,13 +748,16 @@ export function parseInvoiceTextLocally(
   };
 }
 
-export function buildInvoiceExtractionPrompt(categories: SimpleCategory[]): string {
+export function buildInvoiceExtractionPrompt(
+  categories: SimpleCategory[],
+  sourceType: InvoiceSourceType = 'image'
+): string {
   const categoryList =
     categories.length > 0
       ? categories.map((c) => `- ${c.name} (id: "${c.id}")`).join('\n')
       : '- Stationery\n- Books\n- Art & Craft';
 
-  return `You are an expert retail inventory clerk & OCR parser for Shubhdeep Book & Stationery Store (India).
+  const basePrompt = `You are an expert retail inventory clerk & OCR parser for Shubhdeep Book & Stationery Store (India).
 Read the attached wholesale supplier invoice (which may be a computer-generated GST tax invoice, a handwritten paper bill, or a mixed invoice with handwritten margin notes/checkmarks).
 
 Extract EVERY product line item cleanly and accurately into a single JSON object.
@@ -804,6 +820,16 @@ Return ONLY valid JSON matching this exact structure (no markdown fences):
     }
   ]
 }`;
+
+  if (sourceType !== 'pdf_page') {
+    return basePrompt;
+  }
+
+  return `${basePrompt}
+
+Additional rule for multi-page PDF page parsing:
+- Only if this page is clearly blank, a decorative cover page, or pure terms/advertising with ZERO product lines AND ZERO invoice totals/continuation rows, set "invoice.invoiceType": "non_invoice", include "invoice.skipReason": "short reason", and return "items": [].
+- Be conservative: NEVER mark a page as "non_invoice" just because supplier name or invoice number header is absent (it may be a continuation page or totals summary page with items).`;
 }
 
 export function normalizeAiInvoiceResponse(
@@ -811,7 +837,12 @@ export function normalizeAiInvoiceResponse(
   categories: SimpleCategory[],
   existingCatalog: ExistingCatalogProductSummary[],
   providerUsed: string,
-  modelUsed?: string
+  modelUsed?: string,
+  sourceMeta?: {
+    sourceFileName?: string;
+    pageNumber?: number;
+    sourceType?: InvoiceSourceType;
+  }
 ): ExtractedInvoiceResult {
   const rawInvoice =
     rawJson.invoice && typeof rawJson.invoice === 'object'
@@ -823,7 +854,8 @@ export function normalizeAiInvoiceResponse(
   const invoiceType: InvoiceHeaderMetadata['invoiceType'] =
     invoiceTypeRaw === 'digital' ||
     invoiceTypeRaw === 'handwritten' ||
-    invoiceTypeRaw === 'mixed'
+    invoiceTypeRaw === 'mixed' ||
+    invoiceTypeRaw === 'non_invoice'
       ? invoiceTypeRaw
       : 'mixed';
 
@@ -831,22 +863,42 @@ export function normalizeAiInvoiceResponse(
     ? rawInvoice.warnings.map((w) => String(w || '').trim()).filter(Boolean)
     : [];
 
+  const invoiceNumber = String(rawInvoice.invoiceNumber || '').trim();
+  const skipReason = String(rawInvoice.skipReason || '').trim();
   const batchKeys = new Set<string>();
   const items = rawItems
     .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
     .map((entry, idx) =>
       normalizeParsedInvoiceItem(entry, idx, categories, existingCatalog, batchKeys)
     )
-    .filter((item): item is ParsedInvoiceItem => item !== null);
+    .filter((item): item is ParsedInvoiceItem => item !== null)
+    .map((item) => ({
+      ...item,
+      ...(sourceMeta?.sourceFileName ? { sourceFileName: sourceMeta.sourceFileName } : {}),
+      ...(sourceMeta?.pageNumber !== undefined ? { pageNumber: sourceMeta.pageNumber } : {}),
+      ...(invoiceNumber ? { invoiceNumber } : {}),
+    }));
+
+  // Never treat a page with extracted items as non_invoice
+  const isNonInvoice = invoiceType === 'non_invoice' && items.length === 0;
 
   return {
     invoice: {
       supplierName: String(rawInvoice.supplierName || '').trim(),
-      invoiceNumber: String(rawInvoice.invoiceNumber || '').trim(),
+      invoiceNumber,
       invoiceDate: String(rawInvoice.invoiceDate || '').trim(),
-      invoiceType,
+      invoiceType: isNonInvoice ? 'non_invoice' : invoiceType === 'non_invoice' ? 'mixed' : invoiceType,
       invoiceTotal: toFinitePositiveOrZero(rawInvoice.invoiceTotal),
       warnings,
+      ...(isNonInvoice
+        ? {
+            isNonInvoice: true,
+            skipReason: skipReason || 'No invoice line items detected on this page',
+          }
+        : {}),
+      ...(sourceMeta?.sourceFileName ? { sourceFileName: sourceMeta.sourceFileName } : {}),
+      ...(sourceMeta?.pageNumber !== undefined ? { pageNumber: sourceMeta.pageNumber } : {}),
+      ...(sourceMeta?.sourceType ? { sourceType: sourceMeta.sourceType } : {}),
     },
     items,
     providerUsed,
@@ -856,7 +908,7 @@ export function normalizeAiInvoiceResponse(
 
 /**
  * Invokes full LLM cascading across all discovered & latest documented Gemini models
- * on the uploaded invoice image/PDF or raw text.
+ * on the uploaded invoice image or raw text.
  */
 export async function extractInvoiceWithGemini(params: {
   apiKey: string;
@@ -865,8 +917,12 @@ export async function extractInvoiceWithGemini(params: {
   rawText?: string;
   categories: SimpleCategory[];
   existingCatalog: ExistingCatalogProductSummary[];
+  sourceType?: InvoiceSourceType;
+  sourceFileName?: string;
+  pageNumber?: number;
+  deadlineMs?: number;
 }): Promise<ExtractedInvoiceResult> {
-  const prompt = buildInvoiceExtractionPrompt(params.categories);
+  const prompt = buildInvoiceExtractionPrompt(params.categories, params.sourceType || 'image');
   const parts: Array<Record<string, unknown>> = [];
 
   if (params.fileBuffer && params.fileBuffer.length > 0) {
@@ -889,6 +945,7 @@ export async function extractInvoiceWithGemini(params: {
     parts,
     temperature: 0.1,
     hasBinaryAttachment: Boolean(params.fileBuffer && params.fileBuffer.length > 0),
+    deadlineMs: params.deadlineMs,
   });
 
   return normalizeAiInvoiceResponse(
@@ -896,7 +953,12 @@ export async function extractInvoiceWithGemini(params: {
     params.categories,
     params.existingCatalog,
     'gemini',
-    modelUsed
+    modelUsed,
+    {
+      sourceFileName: params.sourceFileName,
+      pageNumber: params.pageNumber,
+      sourceType: params.sourceType,
+    }
   );
 }
 
@@ -911,8 +973,13 @@ export async function extractInvoiceWithGroq(params: {
   rawText?: string;
   categories: SimpleCategory[];
   existingCatalog: ExistingCatalogProductSummary[];
+  sourceType?: InvoiceSourceType;
+  sourceFileName?: string;
+  pageNumber?: number;
+  deadlineMs?: number;
 }): Promise<ExtractedInvoiceResult> {
-  const prompt = buildInvoiceExtractionPrompt(params.categories);
+  const prompt = buildInvoiceExtractionPrompt(params.categories, params.sourceType || 'image');
+  const effectiveDeadline = params.deadlineMs ?? Date.now() + 25_000;
   const hasImage = Boolean(
     params.fileBuffer &&
       params.fileBuffer.length > 0 &&
@@ -949,15 +1016,20 @@ export async function extractInvoiceWithGroq(params: {
   }
 
   if (params.fileBuffer && !hasImage && !params.rawText) {
-    throw new Error(
-      'Groq Vision supports image files (JPG/PNG/WebP). Configure GEMINI_API_KEY for PDF invoices.'
-    );
+    throw new Error('Groq Vision supports image files (JPG/PNG/WebP/GIF).');
   }
 
   const modelsToTry = hasImage ? visionModels.slice(0, 6) : textModels.slice(0, 8);
   const errors: string[] = [];
+  let rateLimitHits = 0;
 
   for (const model of modelsToTry) {
+    const remainingMs = effectiveDeadline - Date.now();
+    if (remainingMs <= 1200) {
+      errors.push('Groq fallback timeout budget reached.');
+      break;
+    }
+
     const userContent: unknown = hasImage
       ? [
           {
@@ -977,42 +1049,80 @@ export async function extractInvoiceWithGroq(params: {
         ]
       : `${prompt}\n\nRaw invoice text:\n${params.rawText || ''}`;
 
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${params.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        messages: [{ role: 'user', content: userContent }],
-      }),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(),
+      Math.min(14_000, Math.max(1500, remainingMs - 300))
+    );
 
-    if (res.ok) {
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const content = data.choices?.[0]?.message?.content || '{}';
-      try {
-        const parsed = parseAiJsonObject(content);
-        return normalizeAiInvoiceResponse(
-          parsed,
-          params.categories,
-          params.existingCatalog,
-          hasImage ? 'groq-vision' : 'groq-text',
-          model
-        );
-      } catch {
-        errors.push(`Groq (${model}): returned malformed JSON`);
-        continue;
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${params.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          messages: [{ role: 'user', content: userContent }],
+        }),
+      });
+
+      if (res.ok) {
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const content = data.choices?.[0]?.message?.content || '{}';
+        try {
+          const parsed = parseAiJsonObject(content);
+          return normalizeAiInvoiceResponse(
+            parsed,
+            params.categories,
+            params.existingCatalog,
+            hasImage ? 'groq-vision' : 'groq-text',
+            model,
+            {
+              sourceFileName: params.sourceFileName,
+              pageNumber: params.pageNumber,
+              sourceType: params.sourceType,
+            }
+          );
+        } catch {
+          errors.push(`Groq (${model}): returned malformed JSON`);
+          continue;
+        }
       }
-    }
 
-    const errText = await res.text();
-    errors.push(`Groq (${model}) (${res.status}): ${formatCleanAiError(errText)}`);
-    if (res.status === 401) break;
+      const errText = await res.text();
+      errors.push(`Groq (${model}) (${res.status}): ${formatCleanAiError(errText)}`);
+      if (res.status === 401) break;
+
+      if (res.status === 429) {
+        rateLimitHits += 1;
+        const retryAfterRaw = res.headers?.get?.('retry-after');
+        const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : NaN;
+        const backoff = Math.min(
+          Number.isFinite(retryAfterSec) && retryAfterSec > 0
+            ? Math.round(retryAfterSec * 1000)
+            : 500 * Math.pow(2, Math.min(rateLimitHits - 1, 2)),
+          2000
+        );
+        if (effectiveDeadline - Date.now() > backoff + 1500) {
+          await new Promise((resolve) => setTimeout(resolve, backoff));
+        }
+      }
+    } catch (err: unknown) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      errors.push(
+        `Groq (${model}): ${
+          isAbort ? 'Request timed out' : err instanceof Error ? err.message : 'Network failure'
+        }`
+      );
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   throw new Error(errors.join(' | ') || 'Groq invoice extraction failed');
