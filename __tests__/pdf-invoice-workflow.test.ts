@@ -843,12 +843,15 @@ describe('PDF Invoice Upload, Validation, Grouping, Deduplication & Safe Import 
       if (url.includes('api.groq.com/openai/v1/chat/completions')) {
         const body = JSON.parse(String(init?.body || '{}'));
         groqAttemptedModels.push(body.model);
+        // Verify JSON mode & reasoning_effort: 'none' sent on Qwen vision call
+        expect(body.response_format).toEqual({ type: 'json_object' });
+        expect(body.reasoning_effort).toBe('none');
         return new Response(
           JSON.stringify({
             choices: [
               {
                 message: {
-                  content: `<think>Inspecting invoice lines...</think>${JSON.stringify({
+                  content: `<think>Inspecting invoice lines... ${JSON.stringify({
                     invoice: {
                       supplierName: 'Swarajya Enterprises',
                       invoiceNumber: 'SE-999',
@@ -865,7 +868,7 @@ describe('PDF Invoice Upload, Validation, Grouping, Deduplication & Safe Import 
                         sellingPrice: 25,
                       },
                     ],
-                  })}`,
+                  })}`.replace('"warnings": []', '"warnings": [],'), // includes trailing comma recovery too
                 },
               },
             ],

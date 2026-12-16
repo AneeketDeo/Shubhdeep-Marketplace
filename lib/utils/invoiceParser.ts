@@ -1035,104 +1035,150 @@ export async function extractInvoiceWithGroq(params: {
   let rateLimitHits = 0;
 
   for (const model of modelsToTry) {
-    const remainingMs = effectiveDeadline - Date.now();
-    if (remainingMs <= 1200) {
-      errors.push('Groq fallback timeout budget reached.');
-      break;
-    }
+    const isQwen = /qwen/i.test(model);
+    const attemptModes = [
+      {
+        useJsonMode: true,
+        reasoningEffort: isQwen ? ('none' as const) : undefined,
+        useMaxTokens: true,
+      },
+      {
+        useJsonMode: true,
+        reasoningEffort: undefined,
+        useMaxTokens: false,
+      },
+      {
+        useJsonMode: false,
+        reasoningEffort: undefined,
+        useMaxTokens: false,
+      },
+    ];
 
-    const userContent: unknown = hasImage
-      ? [
-          {
-            type: 'text',
-            text: params.rawText
-              ? `${prompt}\n\nAdditional notes:\n${params.rawText}`
-              : prompt,
-          },
-          {
-            type: 'image_url',
-            image_url: {
-              url: `data:${params.fileMimeType || 'image/jpeg'};base64,${params.fileBuffer!.toString(
-                'base64'
-              )}`,
+    for (const mode of attemptModes) {
+      const remainingMs = effectiveDeadline - Date.now();
+      if (remainingMs <= 1200) {
+        errors.push('Groq fallback timeout budget reached.');
+        break;
+      }
+
+      const userContent: unknown = hasImage
+        ? [
+            {
+              type: 'text',
+              text: params.rawText
+                ? `${prompt}\n\nAdditional notes:\n${params.rawText}`
+                : prompt,
             },
-          },
-        ]
-      : `${prompt}\n\nRaw invoice text:\n${params.rawText || ''}`;
+            {
+              type: 'image_url',
+              image_url: {
+                url: `data:${params.fileMimeType || 'image/jpeg'};base64,${params.fileBuffer!.toString(
+                  'base64'
+                )}`,
+              },
+            },
+          ]
+        : `${prompt}\n\nRaw invoice text:\n${params.rawText || ''}`;
 
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(),
-      Math.min(14_000, Math.max(1500, remainingMs - 300))
-    );
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(),
+        Math.min(14_000, Math.max(1500, remainingMs - 300))
+      );
 
-    try {
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          Authorization: `Bearer ${params.apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+      try {
+        const payload: Record<string, unknown> = {
           model,
           temperature: 0.1,
           messages: [{ role: 'user', content: userContent }],
-        }),
-      });
-
-      if (res.ok) {
-        const data = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
         };
-        const content = data.choices?.[0]?.message?.content || '{}';
-        try {
-          const parsed = parseAiJsonObject(content);
-          return normalizeAiInvoiceResponse(
-            parsed,
-            params.categories,
-            params.existingCatalog,
-            hasImage ? 'groq-vision' : 'groq-text',
-            model,
-            {
-              sourceFileName: params.sourceFileName,
-              pageNumber: params.pageNumber,
-              sourceType: params.sourceType,
-            }
-          );
-        } catch {
-          errors.push(`Groq (${model}): returned malformed JSON`);
+        if (mode.useJsonMode) {
+          payload.response_format = { type: 'json_object' };
+        }
+        if (mode.reasoningEffort) {
+          payload.reasoning_effort = mode.reasoningEffort;
+        }
+        if (mode.useMaxTokens) {
+          payload.max_completion_tokens = 4096;
+        }
+
+        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            Authorization: `Bearer ${params.apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+
+        if (res.ok) {
+          const data = (await res.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const content = data.choices?.[0]?.message?.content || '{}';
+          try {
+            const parsed = parseAiJsonObject(content);
+            return normalizeAiInvoiceResponse(
+              parsed,
+              params.categories,
+              params.existingCatalog,
+              hasImage ? 'groq-vision' : 'groq-text',
+              model,
+              {
+                sourceFileName: params.sourceFileName,
+                pageNumber: params.pageNumber,
+                sourceType: params.sourceType,
+              }
+            );
+          } catch {
+            errors.push(`Groq (${model}): returned malformed JSON`);
+            continue;
+          }
+        }
+
+        const errText = await res.text();
+        const cleanErr = formatCleanAiError(errText);
+        if (
+          res.status === 400 &&
+          /response_format|reasoning_effort|max_completion_tokens|json/i.test(cleanErr)
+        ) {
           continue;
         }
-      }
 
-      const errText = await res.text();
-      errors.push(`Groq (${model}) (${res.status}): ${formatCleanAiError(errText)}`);
-      if (res.status === 401) break;
+        errors.push(`Groq (${model}) (${res.status}): ${cleanErr}`);
+        if (res.status === 401) break;
 
-      if (res.status === 429) {
-        rateLimitHits += 1;
-        const retryAfterRaw = res.headers?.get?.('retry-after');
-        const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : NaN;
-        const backoff = Math.min(
-          Number.isFinite(retryAfterSec) && retryAfterSec > 0
-            ? Math.round(retryAfterSec * 1000)
-            : 500 * Math.pow(2, Math.min(rateLimitHits - 1, 2)),
-          2000
-        );
-        if (effectiveDeadline - Date.now() > backoff + 1500) {
-          await new Promise((resolve) => setTimeout(resolve, backoff));
+        if (res.status === 429) {
+          rateLimitHits += 1;
+          const retryAfterRaw = res.headers?.get?.('retry-after');
+          const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : NaN;
+          const backoff = Math.min(
+            Number.isFinite(retryAfterSec) && retryAfterSec > 0
+              ? Math.round(retryAfterSec * 1000)
+              : 500 * Math.pow(2, Math.min(rateLimitHits - 1, 2)),
+            2000
+          );
+          if (effectiveDeadline - Date.now() > backoff + 1500) {
+            await new Promise((resolve) => setTimeout(resolve, backoff));
+          }
         }
+        break;
+      } catch (err: unknown) {
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        errors.push(
+          `Groq (${model}): ${
+            isAbort ? 'Request timed out' : err instanceof Error ? err.message : 'Network failure'
+          }`
+        );
+        break;
+      } finally {
+        clearTimeout(timer);
       }
-    } catch (err: unknown) {
-      const isAbort = err instanceof Error && err.name === 'AbortError';
-      errors.push(
-        `Groq (${model}): ${
-          isAbort ? 'Request timed out' : err instanceof Error ? err.message : 'Network failure'
-        }`
-      );
-    } finally {
-      clearTimeout(timer);
+    }
+
+    if (effectiveDeadline - Date.now() <= 1200) {
+      break;
     }
   }
 

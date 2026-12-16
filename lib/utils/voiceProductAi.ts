@@ -43,22 +43,33 @@ export function isConfiguredApiKey(value?: string | null): boolean {
 }
 
 export function parseAiJsonObject(text: string): Record<string, unknown> {
-  const cleaned = text
+  const withoutThink = text
     .trim()
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*?(?=\{)/gi, '')
+    .trim();
+
+  const fenceMatch = withoutThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = (fenceMatch ? fenceMatch[1] : withoutThink)
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/```\s*$/i, '')
     .trim();
 
-  const firstBrace = cleaned.indexOf('{');
-  const lastBrace = cleaned.lastIndexOf('}');
+  const firstBrace = candidate.indexOf('{');
+  const lastBrace = candidate.lastIndexOf('}');
   const jsonSlice =
     firstBrace !== -1 && lastBrace > firstBrace
-      ? cleaned.slice(firstBrace, lastBrace + 1)
-      : cleaned;
+      ? candidate.slice(firstBrace, lastBrace + 1)
+      : candidate;
 
-  return JSON.parse(jsonSlice) as Record<string, unknown>;
+  try {
+    return JSON.parse(jsonSlice) as Record<string, unknown>;
+  } catch {
+    // Recover from harmless trailing commas before } or ] emitted by some models
+    const repaired = jsonSlice.replace(/,\s*([}\]])/g, '$1');
+    return JSON.parse(repaired) as Record<string, unknown>;
+  }
 }
 
 function parseNumericField(value: unknown): number | undefined {
@@ -714,6 +725,7 @@ export async function generateGeminiJsonWithCascade(params: {
   const transientCandidates: string[] = [];
   let rateLimitHits = 0;
   let consecutiveTimeouts = 0;
+  let totalTimeouts = 0;
 
   const attemptModel = async (
     model: string
@@ -767,6 +779,7 @@ export async function generateGeminiJsonWithCascade(params: {
       errors.push(attempt.message);
       if (attempt.status === 504 || /timed out/i.test(attempt.message)) {
         consecutiveTimeouts += 1;
+        totalTimeouts += 1;
       } else {
         consecutiveTimeouts = 0;
       }
@@ -806,8 +819,8 @@ export async function generateGeminiJsonWithCascade(params: {
     }
     const success = await attemptModel(model);
     if (success) return success;
-    if (consecutiveTimeouts >= 3) {
-      errors.push('Stopped Gemini cascade after 3 consecutive model timeouts to preserve fallback budget.');
+    if (consecutiveTimeouts >= 3 || totalTimeouts >= 3) {
+      errors.push('Stopped Gemini cascade after 3 model timeouts to preserve fallback budget.');
       break;
     }
   }
@@ -815,6 +828,7 @@ export async function generateGeminiJsonWithCascade(params: {
   // Brief retry once on top transient candidate if overload (503/429) hit without systemic timeouts
   if (
     consecutiveTimeouts < 3 &&
+    totalTimeouts < 3 &&
     transientCandidates.length > 0 &&
     effectiveDeadline - Date.now() > 3500
   ) {
