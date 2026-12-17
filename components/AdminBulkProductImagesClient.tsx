@@ -580,7 +580,13 @@ export function AdminBulkProductImagesClient({ initialProducts }: Props) {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Link
+            href="/admin/products/images/web-search"
+            className="px-3 py-1.5 rounded-xl bg-indigo-900 text-white font-semibold hover:bg-indigo-800 transition"
+          >
+            Web Image Search (30 Trial)
+          </Link>
           <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
             {missingImageProducts.length} / {catalog.length} Missing Images
           </span>

@@ -693,6 +693,7 @@ export async function generateGeminiJsonWithCascade(params: {
   perAttemptTimeoutMs?: number;
   maxTotalMs?: number;
   deadlineMs?: number;
+  onBeforeAttempt?: () => Promise<boolean> | boolean;
 }): Promise<{ parsed: Record<string, unknown>; modelUsed: string }> {
   const cascadeStart = Date.now();
   const baseAttemptTimeoutMs = params.perAttemptTimeoutMs ?? (params.hasBinaryAttachment ? 8_500 : 8_000);
@@ -727,6 +728,8 @@ export async function generateGeminiJsonWithCascade(params: {
   let consecutiveTimeouts = 0;
   let totalTimeouts = 0;
 
+  let budgetExhausted = false;
+
   const attemptModel = async (
     model: string
   ): Promise<{ parsed: Record<string, unknown>; modelUsed: string } | null> => {
@@ -737,6 +740,15 @@ export async function generateGeminiJsonWithCascade(params: {
       const remainingMs = effectiveDeadline - Date.now();
       if (remainingMs <= 1200) {
         return null;
+      }
+
+      if (params.onBeforeAttempt) {
+        const allowed = await params.onBeforeAttempt();
+        if (!allowed) {
+          budgetExhausted = true;
+          errors.push('AI call budget cap reached.');
+          return null;
+        }
       }
 
       const dynamicTimeout =
@@ -813,12 +825,14 @@ export async function generateGeminiJsonWithCascade(params: {
   };
 
   for (const model of candidateModels) {
+    if (budgetExhausted) break;
     if (effectiveDeadline - Date.now() <= 1500) {
       errors.push('Cascade timeout budget reached before remaining models could run.');
       break;
     }
     const success = await attemptModel(model);
     if (success) return success;
+    if (budgetExhausted) break;
     if (consecutiveTimeouts >= 3 || totalTimeouts >= 3) {
       errors.push('Stopped Gemini cascade after 3 model timeouts to preserve fallback budget.');
       break;
@@ -827,6 +841,7 @@ export async function generateGeminiJsonWithCascade(params: {
 
   // Brief retry once on top transient candidate if overload (503/429) hit without systemic timeouts
   if (
+    !budgetExhausted &&
     consecutiveTimeouts < 3 &&
     totalTimeouts < 3 &&
     transientCandidates.length > 0 &&

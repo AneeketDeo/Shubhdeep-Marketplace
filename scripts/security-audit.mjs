@@ -43,7 +43,7 @@ for (const file of sourceFiles) {
     evalCalls++;
   }
   if (src.startsWith("'use client'") || src.startsWith('"use client"')) {
-    if (/SUPABASE_SERVICE_ROLE_KEY|RAZORPAY_KEY_SECRET|RESEND_API_KEY|GROQ_API_KEY|GEMINI_API_KEY/.test(src)) {
+    if (/SUPABASE_SERVICE_ROLE_KEY|RAZORPAY_KEY_SECRET|RESEND_API_KEY|GROQ_API_KEY|GEMINI_API_KEY|SERPER_API_KEY/.test(src)) {
       clientServerSecrets++;
     }
   }
@@ -146,7 +146,7 @@ try {
       );
     }
 
-    for (const adminPath of ['/admin/products', '/admin/categories', '/admin/orders', '/admin/logs', '/admin/settings', '/orders', '/billing']) {
+    for (const adminPath of ['/admin/products', '/admin/products/images', '/admin/products/images/web-search', '/admin/categories', '/admin/orders', '/admin/logs', '/admin/settings', '/orders', '/billing']) {
       const res = await fetch(`http://localhost:${PORT}${adminPath}`, { redirect: 'manual' });
       record(`Access Control: Unauthenticated GET ${adminPath}`, res.status === 307, `HTTP ${res.status}`);
     }
@@ -173,6 +173,16 @@ try {
       body: JSON.stringify({ transcript: 'Pen 20 rupees' }),
     });
     record('API Auth: Unauthenticated POST /api/admin/products/voice-extract', voicePost.status === 401, `HTTP ${voicePost.status}`);
+
+    const imgSearchRunsGet = await fetch(`http://localhost:${PORT}/api/admin/products/image-search/runs`);
+    record('API Auth: Unauthenticated GET /api/admin/products/image-search/runs', imgSearchRunsGet.status === 401, `HTTP ${imgSearchRunsGet.status}`);
+
+    const imgApprovePost = await fetch(`http://localhost:${PORT}/api/admin/products/image-search/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    record('API Auth: Unauthenticated POST /api/admin/products/image-search/approve', imgApprovePost.status === 401, `HTTP ${imgApprovePost.status}`);
 
     const adminCreateProdPost = await fetch(`http://localhost:${PORT}/api/admin/products`, {
       method: 'POST',
