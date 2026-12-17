@@ -398,8 +398,12 @@ describe('Real-DB Invoice Upload Tracking, Atomic Import, Re-Parse Guards & Rete
   beforeAll(async () => {
     db = new PGlite();
 
-    // Create minimal prerequisite Supabase auth + store schema cleanly before executing real migration SQL
+    // Create minimal prerequisite Supabase auth, roles + store schema cleanly before executing real migration SQL
     await db.exec(`
+      DO $$ BEGIN CREATE ROLE anon NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN CREATE ROLE authenticated NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN CREATE ROLE service_role NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
       CREATE SCHEMA IF NOT EXISTS auth;
       CREATE TABLE IF NOT EXISTS auth.users (
         id UUID PRIMARY KEY,
@@ -541,6 +545,28 @@ describe('Real-DB Invoice Upload Tracking, Atomic Import, Re-Parse Guards & Rete
     );
     expect(migratedDoc.rows).toHaveLength(1);
     expect(migratedDoc.rows[0].status).toBe('imported');
+
+    // Verify SECURITY DEFINER RPCs cannot be executed by anon or authenticated roles, only service_role
+    const privRes = await db.query<{
+      proname: string;
+      anon_can: boolean;
+      user_can: boolean;
+      service_can: boolean;
+    }>(
+      `SELECT proname,
+              has_function_privilege('anon', oid, 'EXECUTE') AS anon_can,
+              has_function_privilege('authenticated', oid, 'EXECUTE') AS user_can,
+              has_function_privilege('service_role', oid, 'EXECUTE') AS service_can
+       FROM pg_proc
+       WHERE proname IN ('import_invoice_document_item_atomic', 'recompute_invoice_document_status')
+       ORDER BY proname`
+    );
+    expect(privRes.rows).toHaveLength(2);
+    for (const row of privRes.rows) {
+      expect(row.anon_can).toBe(false);
+      expect(row.user_can).toBe(false);
+      expect(row.service_can).toBe(true);
+    }
   });
 
   it('Req #1 (Real Postgres DB): executes item import atomically and prevents double-stock on concurrent & repeated requests', async () => {

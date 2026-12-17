@@ -551,3 +551,16 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- Lock down SECURITY DEFINER RPC functions so only service_role (never PUBLIC, anon, or authenticated) can execute them
+REVOKE ALL ON FUNCTION public.import_invoice_document_item_atomic(
+  UUID, TEXT, TEXT, TEXT, TEXT, NUMERIC, NUMERIC, INTEGER, UUID, TEXT[], JSONB, UUID, BOOLEAN, UUID, TEXT, UUID
+) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.recompute_invoice_document_status(UUID, UUID, TEXT)
+  FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.import_invoice_document_item_atomic(
+  UUID, TEXT, TEXT, TEXT, TEXT, NUMERIC, NUMERIC, INTEGER, UUID, TEXT[], JSONB, UUID, BOOLEAN, UUID, TEXT, UUID
+) TO service_role;
+GRANT EXECUTE ON FUNCTION public.recompute_invoice_document_status(UUID, UUID, TEXT)
+  TO service_role;
