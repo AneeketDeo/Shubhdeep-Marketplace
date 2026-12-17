@@ -6,6 +6,26 @@ export type CohortStratum = 'brand_and_sku' | 'brand_only' | 'sku_only' | 'title
 
 export type SearchAuthorityTier = 'manufacturer' | 'distributor' | 'marketplace' | 'web';
 
+export type RejectedCandidateStage =
+  | 'filter'
+  | 'http'
+  | 'timeout'
+  | 'ssrf'
+  | 'format'
+  | 'size'
+  | 'tls'
+  | 'download'
+  | 'resolution'
+  | 'vision';
+
+export type RejectedWebCandidate = {
+  imageUrl: string;
+  sourcePageUrl: string;
+  domain: string;
+  stage: RejectedCandidateStage;
+  reason: string;
+};
+
 export type VettedWebImageCandidate = {
   imageUrl: string;
   sourcePageUrl: string;
@@ -49,6 +69,7 @@ export type WebImageSearchItemRecord = {
   search_cached_at: string | null;
   vision_status: 'pending' | 'verified' | 'not_verified' | 'failed';
   candidates_json: VettedWebImageCandidate[];
+  rejected_candidates_json?: RejectedWebCandidate[];
   error_message: string | null;
   approved_source_url: string | null;
   approved_source_page_url: string | null;

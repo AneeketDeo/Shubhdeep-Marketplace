@@ -595,7 +595,15 @@ export function AdminWebImageSearchClient({
                         </div>
                         <button
                           type="button"
-                          onClick={() => void runSearchForItem(item.id, currentQuery)}
+                          onClick={() => {
+                            const hasManualEdit =
+                              currentQuery.trim() !== item.default_query.trim() ||
+                              Boolean(item.edited_query);
+                            void runSearchForItem(
+                              item.id,
+                              hasManualEdit ? currentQuery : undefined
+                            );
+                          }}
                           disabled={Boolean(busyText) || batchSearching || !currentQuery.trim()}
                           className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:bg-slate-400 inline-flex items-center justify-center gap-1.5 shrink-0"
                         >
@@ -725,6 +733,40 @@ export function AdminWebImageSearchClient({
                         ))}
                       </div>
                     )}
+
+                    {/* Diagnostic list of rejected candidates (never approvable) */}
+                    {Array.isArray(item.rejected_candidates_json) &&
+                      item.rejected_candidates_json.length > 0 &&
+                      item.status !== 'approved' && (
+                        <details className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                          <summary className="font-semibold text-slate-700 cursor-pointer select-none">
+                            Rejected Candidates ({item.rejected_candidates_json.length}) — Why skipped
+                          </summary>
+                          <div className="mt-2 divide-y divide-slate-200">
+                            {item.rejected_candidates_json.map((rej, idx) => (
+                              <div key={`${rej.imageUrl}-${idx}`} className="py-1.5 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 font-bold text-[10px] uppercase">
+                                    {rej.stage}
+                                  </span>
+                                  <span className="font-semibold text-slate-800">
+                                    {rej.domain || 'unknown host'}
+                                  </span>
+                                  <a
+                                    href={rej.imageUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-indigo-700 underline truncate max-w-xs"
+                                  >
+                                    {rej.imageUrl}
+                                  </a>
+                                </div>
+                                <p className="text-[11px] text-slate-600">{rej.reason}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      )}
                   </div>
                 );
               })

@@ -29,8 +29,8 @@ export async function normalizeProductImageOnServer(
   fileBaseName = 'web-product',
   maxOutputBytes = PRODUCT_IMAGE_MAX_BYTES
 ): Promise<ServerNormalizedProductImage> {
-  // Apply EXIF orientation first so dimensions reflect upright orientation
-  const oriented = await sharp(rawBuffer)
+  // Apply EXIF orientation first (single page/frame so animated GIFs convert cleanly to static images)
+  const oriented = await sharp(rawBuffer, { pages: 1 })
     .rotate()
     .toBuffer({ resolveWithObject: true });
 
@@ -113,7 +113,7 @@ export async function createCompactWebCandidateThumbnail(
   width: number;
   height: number;
 }> {
-  const oriented = await sharp(rawBuffer)
+  const oriented = await sharp(rawBuffer, { pages: 1 })
     .rotate()
     .toBuffer({ resolveWithObject: true });
 

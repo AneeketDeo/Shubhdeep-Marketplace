@@ -189,8 +189,18 @@ export function scoreDomainAuthority(
   };
 }
 
+// Matches Shubhdeep auto-generated internal SKUs from generateProductSku() (e.g. PEN-NOX-BP-9459)
+const INTERNAL_GENERATED_SKU_RE = /^[A-Z]{2,4}(?:-[A-Z0-9]{1,4}){1,2}-\d{4}$/;
+
+export function isInternalGeneratedSku(sku?: string | null): boolean {
+  const clean = (sku || '').trim().toUpperCase();
+  if (!clean) return false;
+  return INTERNAL_GENERATED_SKU_RE.test(clean);
+}
+
 /**
- * Deterministic query builder using brand, title, SKU and pack size without duplicating tokens.
+ * Deterministic query builder using brand, title, real manufacturer model/SKU and pack size,
+ * excluding auto-generated internal store SKUs that pollute web image search results.
  */
 export function buildProductImageSearchQuery(product: {
   title: string;
@@ -217,8 +227,8 @@ export function buildProductImageSearchQuery(product: {
   }
 
   const cleanSku = (product.sku || '').trim();
-  // Include SKU if not already in title; internal generated codes won't hurt and help manufacturer SKUs
-  if (cleanSku && !titleLower.includes(cleanSku.toLowerCase())) {
+  // Keep manufacturer model numbers / non-generated SKUs; exclude internal generated store SKUs
+  if (cleanSku && !isInternalGeneratedSku(cleanSku) && !titleLower.includes(cleanSku.toLowerCase())) {
     parts.push(cleanSku);
   }
 

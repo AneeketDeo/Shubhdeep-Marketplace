@@ -143,6 +143,9 @@ export async function getLatestOrSpecificTrialRunAdmin(runId?: string): Promise<
     return {
       ...row,
       candidates_json: Array.isArray(row.candidates_json) ? row.candidates_json : [],
+      rejected_candidates_json: Array.isArray(row.rejected_candidates_json)
+        ? row.rejected_candidates_json
+        : [],
       product: prod
         ? {
             id: prod.id,
@@ -259,7 +262,7 @@ export async function processSingleWebSearchStepAdmin(params: {
 
   await adminSupabase.rpc('release_stale_web_image_search_claims', { p_run_id: params.runId });
 
-  const isExplicitEditSearch = Boolean(params.itemId && params.editedQuery !== undefined);
+  const isExplicitItemSearch = Boolean(params.itemId);
   let targetItem: WebImageSearchItemRecord | null = null;
 
   if (params.itemId) {
@@ -296,7 +299,7 @@ export async function processSingleWebSearchStepAdmin(params: {
       p_purpose: 'search',
       p_actor_email: params.actorEmail,
       p_ttl_seconds: 90,
-      p_force_re_search: isExplicitEditSearch || targetItem.status === 'failed',
+      p_force_re_search: isExplicitItemSearch || targetItem.status === 'failed',
     }
   );
 
@@ -438,10 +441,27 @@ export async function processSingleWebSearchStepAdmin(params: {
         search_cached_at: new Date().toISOString(),
         vision_status: vetted.visionStatus,
         candidates_json: vetted.candidates,
+        rejected_candidates_json: vetted.rejectedCandidates,
         error_message: vetted.candidates.length === 0 ? vetted.visionSummary : null,
         updated_at: new Date().toISOString(),
       })
       .eq('id', targetItem.id);
+
+    if (vetted.candidates.length === 0 && vetted.rejectedCandidates.length > 0) {
+      await logAppEvent({
+        level: 'warn',
+        category: 'admin',
+        event: 'admin.product_images.web_search_candidates_rejected',
+        message: vetted.visionSummary,
+        metadata: {
+          runId: params.runId,
+          itemId: targetItem.id,
+          queryUsed: queryToRun,
+          rejectedCount: vetted.rejectedCandidates.length,
+          rejectedCandidates: vetted.rejectedCandidates.slice(0, 8),
+        },
+      });
+    }
 
     await recomputeAndSyncRunCompletion(adminSupabase, params.runId);
 

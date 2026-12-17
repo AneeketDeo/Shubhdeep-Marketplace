@@ -11,6 +11,14 @@ export const ALLOWED_PRODUCT_IMAGE_MIME_TYPES = new Set([
   'image/webp',
 ]);
 
+export const ALLOWED_WEB_DOWNLOAD_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+
 export type SquareWhiteFitLayout = {
   srcWidth: number;
   srcHeight: number;
@@ -202,7 +210,14 @@ export function validateProductImageBuffer(
 
   const normalizedDeclared = (declaredMime || '').split(';')[0].trim().toLowerCase();
   const normalizedDeclAlias = normalizedDeclared === 'image/jpg' ? 'image/jpeg' : normalizedDeclared;
-  if (normalizedDeclAlias && !ALLOWED_PRODUCT_IMAGE_MIME_TYPES.has(normalizedDeclAlias)) {
+  if (!normalizedDeclAlias) {
+    return {
+      valid: true,
+      normalizedMime: detectedMime as 'image/jpeg' | 'image/png' | 'image/webp',
+      ext: productMimeToExtension(detectedMime),
+    };
+  }
+  if (!ALLOWED_PRODUCT_IMAGE_MIME_TYPES.has(normalizedDeclAlias)) {
     return {
       valid: false,
       status: 415,
@@ -214,6 +229,120 @@ export function validateProductImageBuffer(
     valid: true,
     normalizedMime: detectedMime as 'image/jpeg' | 'image/png' | 'image/webp',
     ext: productMimeToExtension(detectedMime),
+  };
+}
+
+export type WebDownloadedImageValidationResult =
+  | {
+      valid: true;
+      normalizedMime: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | 'image/avif';
+      ext: 'jpg' | 'png' | 'webp' | 'gif' | 'avif';
+    }
+  | { valid: false; error: string; status: 400 | 413 | 415 };
+
+function detectExtendedWebImageMimeFromBytes(buffer: Buffer): string | null {
+  const baseMime = detectImageMimeFromBytes(buffer);
+  if (baseMime) return baseMime;
+
+  if (buffer.length >= 12) {
+    const boxType = readAsciiRange(buffer, 4, 8);
+    if (boxType === 'ftyp') {
+      const brand = readAsciiRange(buffer, 8, 12).toLowerCase();
+      if (brand === 'avif' || brand === 'avis') {
+        return 'image/avif';
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Validates an external web image download on the server for Phase 2 conversion.
+ * Unlike direct gallery uploads, accepts AVIF and GIF magic bytes cleanly so `sharp`
+ * can convert them into square WebP/JPEG before storing in `product-images`.
+ */
+export function validateWebDownloadedImageBuffer(
+  buffer: Buffer,
+  fileName: string,
+  declaredMime?: string | null,
+  maxBytes = PRODUCT_IMAGE_MAX_BYTES
+): WebDownloadedImageValidationResult {
+  if (!buffer || buffer.length === 0) {
+    return { valid: false, status: 400, error: 'Downloaded image response was empty.' };
+  }
+
+  if (buffer.length > maxBytes) {
+    const limitMb = (maxBytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '');
+    return {
+      valid: false,
+      status: 413,
+      error: `Downloaded image exceeds the ${limitMb} MB size limit.`,
+    };
+  }
+
+  const head = buffer.subarray(0, 32);
+  const asciiStart = readAsciiRange(head, 0, 32).trimStart().toLowerCase();
+  if (asciiStart.startsWith('<!doctype') || asciiStart.startsWith('<html') || asciiStart.startsWith('<?xml')) {
+    return {
+      valid: false,
+      status: 415,
+      error: 'Host returned an HTML/XML page instead of an image file.',
+    };
+  }
+  if (asciiStart.startsWith('<svg')) {
+    return { valid: false, status: 415, error: 'SVG vector files are not allowed.' };
+  }
+  if (asciiStart.startsWith('%pdf-')) {
+    return { valid: false, status: 415, error: 'PDF documents are not product images.' };
+  }
+
+  const detectedMime = detectExtendedWebImageMimeFromBytes(buffer);
+  if (!detectedMime || !ALLOWED_WEB_DOWNLOAD_IMAGE_MIME_TYPES.has(detectedMime)) {
+    const heicReason = detectUnsupportedProductImageReason(fileName, declaredMime, head);
+    return {
+      valid: false,
+      status: 415,
+      error:
+        heicReason ||
+        `Unrecognized or unsupported image payload (${declaredMime || fileName}). Allowed web downloads: JPEG, PNG, WebP, AVIF, GIF.`,
+    };
+  }
+
+  const normalizedDeclared = (declaredMime || '').split(';')[0].trim().toLowerCase();
+  if (
+    normalizedDeclared &&
+    (normalizedDeclared.startsWith('text/') ||
+      normalizedDeclared === 'application/json' ||
+      normalizedDeclared === 'application/xml' ||
+      normalizedDeclared === 'image/svg+xml')
+  ) {
+    return {
+      valid: false,
+      status: 415,
+      error: `Host returned "${normalizedDeclared}" content-type instead of a raster image.`,
+    };
+  }
+
+  const ext: 'jpg' | 'png' | 'webp' | 'gif' | 'avif' =
+    detectedMime === 'image/png'
+      ? 'png'
+      : detectedMime === 'image/webp'
+        ? 'webp'
+        : detectedMime === 'image/gif'
+          ? 'gif'
+          : detectedMime === 'image/avif'
+            ? 'avif'
+            : 'jpg';
+
+  return {
+    valid: true,
+    normalizedMime: detectedMime as
+      | 'image/jpeg'
+      | 'image/png'
+      | 'image/webp'
+      | 'image/gif'
+      | 'image/avif',
+    ext,
   };
 }
 

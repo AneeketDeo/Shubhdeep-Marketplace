@@ -1,7 +1,10 @@
 import dns from 'node:dns';
 import https from 'node:https';
 import net from 'node:net';
-import { validateProductImageBuffer } from '@/lib/utils/productImageUpload';
+import {
+  validateProductImageBuffer,
+  validateWebDownloadedImageBuffer,
+} from '@/lib/utils/productImageUpload';
 
 export const SAFE_DOWNLOAD_DEFAULT_TIMEOUT_MS = 8_000;
 export const SAFE_DOWNLOAD_MAX_BYTES = 8 * 1024 * 1024; // 8 MB pre-resize stream cap
@@ -28,8 +31,8 @@ export type PinnedHttpsRequester = (params: {
 
 export type SafeImageDownloadResult = {
   buffer: Buffer;
-  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
-  ext: 'jpg' | 'png' | 'webp';
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | 'image/avif';
+  ext: 'jpg' | 'png' | 'webp' | 'gif' | 'avif';
   finalUrl: string;
   redirectsFollowed: number;
   resolvedIp: string;
@@ -206,38 +209,55 @@ export async function validateAndPinPublicHttpsUrl(
  * Default Node HTTPS requester pinning the socket directly to the pre-validated IP
  * address via custom `lookup` hook + TLS `servername` SNI so DNS rebinding is impossible.
  */
-export const defaultPinnedHttpsRequester: PinnedHttpsRequester = ({
-  url,
-  pinnedAddress,
-  pinnedFamily,
-  timeoutMs,
-  maxBytes,
-}) => {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finishErr = (err: Error) => {
-      if (settled) return;
-      settled = true;
-      reject(err);
-    };
+export function createPinnedHttpsRequester(extraTlsOptions?: {
+  ca?: string | Buffer | Array<string | Buffer>;
+}): PinnedHttpsRequester {
+  return ({
+    url,
+    pinnedAddress,
+    pinnedFamily,
+    timeoutMs,
+    maxBytes,
+  }) => {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finishErr = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
 
-    const req = https.request(
-      {
-        protocol: 'https:',
-        hostname: url.hostname,
-        port: 443,
-        path: `${url.pathname}${url.search}`,
-        method: 'GET',
-        servername: url.hostname,
-        lookup: (_host, _opts, cb) => {
-          cb(null, pinnedAddress, pinnedFamily);
+      const targetPort = url.port ? Number(url.port) : 443;
+
+      const req = https.request(
+        {
+          protocol: 'https:',
+          hostname: url.hostname,
+          port: targetPort,
+          path: `${url.pathname}${url.search}`,
+          method: 'GET',
+          servername: url.hostname,
+          ...(extraTlsOptions?.ca ? { ca: extraTlsOptions.ca } : {}),
+          lookup: (_host, opts, cb) => {
+            if (opts && opts.all) {
+              (cb as (err: NodeJS.ErrnoException | null, addresses: Array<{ address: string; family: number }>) => void)(
+                null,
+                [{ address: pinnedAddress, family: pinnedFamily }]
+              );
+            } else {
+              (cb as (err: NodeJS.ErrnoException | null, address: string, family: number) => void)(
+                null,
+                pinnedAddress,
+                pinnedFamily
+              );
+            }
+          },
+          headers: {
+            Host: url.host,
+            Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.5',
+            'User-Agent': 'ShubhdeepMarketplaceImageFetcher/1.0',
+          },
         },
-        headers: {
-          Host: url.host,
-          Accept: 'image/webp,image/png,image/jpeg,*/*;q=0.8',
-          'User-Agent': 'ShubhdeepMarketplaceImageFetcher/1.0',
-        },
-      },
       (res) => {
         const statusCode = res.statusCode ?? 0;
         const contentLenHeader = res.headers['content-length'];
@@ -291,7 +311,14 @@ export const defaultPinnedHttpsRequester: PinnedHttpsRequester = ({
     req.on('error', (err) => finishErr(err));
     req.end();
   });
-};
+  };
+}
+
+/**
+ * Default Node HTTPS requester pinning the socket directly to the pre-validated IP
+ * address via custom `lookup` hook + TLS `servername` SNI so DNS rebinding is impossible.
+ */
+export const defaultPinnedHttpsRequester: PinnedHttpsRequester = createPinnedHttpsRequester();
 
 /**
  * Downloads an external product image safely:
@@ -309,6 +336,7 @@ export async function downloadExternalImageSafely(
     maxRedirects?: number;
     dnsLookupFn?: DnsLookupFn;
     requester?: PinnedHttpsRequester;
+    allowConvertibleWebFormats?: boolean;
   }
 ): Promise<SafeImageDownloadResult> {
   const timeoutMs = options?.timeoutMs ?? SAFE_DOWNLOAD_DEFAULT_TIMEOUT_MS;
@@ -316,6 +344,7 @@ export async function downloadExternalImageSafely(
   const maxRedirects = options?.maxRedirects ?? SAFE_DOWNLOAD_MAX_REDIRECTS;
   const dnsLookupFn = options?.dnsLookupFn ?? ((h, o) => dns.promises.lookup(h, o));
   const requester = options?.requester ?? defaultPinnedHttpsRequester;
+  const allowConvertibleWebFormats = options?.allowConvertibleWebFormats ?? true;
 
   const deadline = Date.now() + timeoutMs;
   let currentUrl = rawUrl;
@@ -360,12 +389,9 @@ export async function downloadExternalImageSafely(
       : contentTypeHeader;
     const urlPathName = pinned.url.pathname.split('/').pop() || 'remote-image';
 
-    const validation = validateProductImageBuffer(
-      response.body,
-      urlPathName,
-      declaredMime,
-      maxBytes
-    );
+    const validation = allowConvertibleWebFormats
+      ? validateWebDownloadedImageBuffer(response.body, urlPathName, declaredMime, maxBytes)
+      : validateProductImageBuffer(response.body, urlPathName, declaredMime, maxBytes);
     if (!validation.valid) {
       throw new Error(validation.error);
     }

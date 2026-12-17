@@ -1,9 +1,12 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import https from 'node:https';
 import path from 'node:path';
 import sharp from 'sharp';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  createPinnedHttpsRequester,
   downloadExternalImageSafely,
   isPrivateOrReservedIp,
   validateAndPinPublicHttpsUrl,
@@ -14,6 +17,7 @@ import {
 } from '@/lib/utils/webImageServerProcessor';
 import {
   buildProductImageSearchQuery,
+  isInternalGeneratedSku,
   selectStratifiedTrialProducts,
 } from '@/lib/utils/webImageSearchProvider';
 import { vetWebImageCandidates } from '@/lib/utils/webImageVisionVetter';
@@ -136,7 +140,7 @@ describe('Phase 2 SSRF protection & server-side image resizing (< 4.5 MB)', () =
           body: Buffer.from('<html><body>Not an image</body></html>'),
         }),
       })
-    ).rejects.toThrow(/Invalid or unsupported image/i);
+    ).rejects.toThrow(/HTML\/XML page instead of an image/i);
   });
 
   it('resizes huge (>4.5 MB) raw downloads on server onto square white canvas without upscaling small images', async () => {
@@ -587,5 +591,322 @@ describe('Phase 2 API routes block unauthenticated & non-admin callers', () => {
     expect(res2.status).toBe(403);
     expect(res3.status).toBe(403);
     expect(res4.status).toBe(403);
+  });
+});
+
+function derLen(len: number): Buffer {
+  if (len < 128) return Buffer.from([len]);
+  const bytes: number[] = [];
+  let n = len;
+  while (n > 0) {
+    bytes.unshift(n & 0xff);
+    n >>>= 8;
+  }
+  return Buffer.from([0x80 | bytes.length, ...bytes]);
+}
+
+function derTag(tag: number, content: Buffer): Buffer {
+  return Buffer.concat([Buffer.from([tag]), derLen(content.length), content]);
+}
+
+function makeSelfSignedTestCert(cn: string): { certPem: string; keyPem: string } {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const spki = publicKey.export({ type: 'spki', format: 'der' });
+  const sha256RsaOid = Buffer.from([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b, 0x05, 0x00]);
+  const algId = derTag(0x30, sha256RsaOid);
+  const name = derTag(
+    0x30,
+    derTag(0x31, derTag(0x30, Buffer.concat([Buffer.from([0x06, 0x03, 0x55, 0x04, 0x03]), derTag(0x0c, Buffer.from(cn, 'utf8'))])))
+  );
+  const utc = (d: Date) =>
+    derTag(0x17, Buffer.from(d.toISOString().replace(/[-:T]/g, '').slice(2, 14) + 'Z', 'ascii'));
+  const validity = derTag(0x30, Buffer.concat([utc(new Date(Date.now() - 60_000)), utc(new Date(Date.now() + 86_400_000))]));
+  const sanExt = derTag(
+    0x30,
+    Buffer.concat([
+      Buffer.from([0x06, 0x03, 0x55, 0x1d, 0x11]),
+      derTag(0x04, derTag(0x30, derTag(0x82, Buffer.from(cn, 'ascii')))),
+    ])
+  );
+  const serial = crypto.randomBytes(8);
+  serial[0] = (serial[0] & 0x7f) || 1;
+  const serialInt = derTag(0x02, serial[0] & 0x80 ? Buffer.concat([Buffer.from([0]), serial]) : serial);
+  const tbs = derTag(
+    0x30,
+    Buffer.concat([
+      derTag(0xa0, derTag(0x02, Buffer.from([2]))),
+      serialInt,
+      algId,
+      name,
+      validity,
+      name,
+      spki,
+      derTag(0xa3, derTag(0x30, sanExt)),
+    ])
+  );
+  const sig = crypto.sign('sha256', tbs, privateKey);
+  const certDer = derTag(
+    0x30,
+    Buffer.concat([tbs, algId, derTag(0x03, Buffer.concat([Buffer.from([0]), sig]))])
+  );
+  const certPem =
+    '-----BEGIN CERTIFICATE-----\n' +
+    certDer.toString('base64').match(/.{1,64}/g)!.join('\n') +
+    '\n-----END CERTIFICATE-----\n';
+  return { certPem, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() };
+}
+
+describe('Phase 2 downloader fixes: real pinned requester, AVIF/GIF conversion, internal SKUs, rejection log & #9/#28 reset', () => {
+  it('runs the REAL Node https.request pinned-IP requester (handling opts.all: true) without weakening private-IP checks', async () => {
+    const samplePng = await makeSyntheticPng(300, 300, 255);
+    const { certPem, keyPem } = makeSelfSignedTestCert('pinned.test.local');
+    let observedUserAgent = '';
+    let observedAccept = '';
+
+    const server = https.createServer({ key: keyPem, cert: certPem }, (req, res) => {
+      observedUserAgent = String(req.headers['user-agent'] || '');
+      observedAccept = String(req.headers['accept'] || '');
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(samplePng);
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addressInfo = server.address();
+    const port = typeof addressInfo === 'object' && addressInfo ? addressInfo.port : 0;
+
+    try {
+      const realRequester = createPinnedHttpsRequester({ ca: certPem });
+      const res = await realRequester({
+        url: new URL(`https://pinned.test.local:${port}/product.png`),
+        pinnedAddress: '127.0.0.1',
+        pinnedFamily: 4,
+        timeoutMs: 5_000,
+        maxBytes: 1_000_000,
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.equals(samplePng)).toBe(true);
+      expect(observedUserAgent).toBe('ShubhdeepMarketplaceImageFetcher/1.0');
+      expect(observedAccept).toContain('image/avif');
+      expect(observedAccept).toContain('image/gif');
+
+      // Production URL validator must STILL strictly block loopback & non-443 ports!
+      await expect(
+        validateAndPinPublicHttpsUrl(`https://pinned.test.local:${port}/product.png`, async () => [
+          { address: '93.184.216.34', family: 4 },
+        ])
+      ).rejects.toThrow(/non-443/i);
+      await expect(
+        validateAndPinPublicHttpsUrl('https://127.0.0.1/product.png')
+      ).rejects.toThrow(/Blocked private/i);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('accepts AVIF and GIF on Phase 2 web downloads and converts them to square WebP/JPEG via sharp', async () => {
+    const basePng = await makeSyntheticPng(360, 260, 0);
+    const gifBuf = await sharp(basePng).gif().toBuffer();
+    const avifBuf = await sharp(basePng).avif({ quality: 45, effort: 0 }).toBuffer();
+
+    const dlGif = await downloadExternalImageSafely('https://cdn.shop.example/pen.gif', {
+      dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+      requester: async () => ({
+        statusCode: 200,
+        headers: { 'content-type': 'image/gif' },
+        body: gifBuf,
+      }),
+    });
+    expect(dlGif.mimeType).toBe('image/gif');
+
+    const dlAvif = await downloadExternalImageSafely('https://cdn.shop.example/pen.avif', {
+      dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+      requester: async () => ({
+        statusCode: 200,
+        headers: { 'content-type': 'image/avif' },
+        body: avifBuf,
+      }),
+    });
+    expect(dlAvif.mimeType).toBe('image/avif');
+
+    // Phase 1 strict gallery mode (allowConvertibleWebFormats: false) still rejects GIF & AVIF
+    await expect(
+      downloadExternalImageSafely('https://cdn.shop.example/pen.gif', {
+        allowConvertibleWebFormats: false,
+        dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+        requester: async () => ({
+          statusCode: 200,
+          headers: { 'content-type': 'image/gif' },
+          body: gifBuf,
+        }),
+      })
+    ).rejects.toThrow(/GIF/i);
+
+    const normGif = await normalizeProductImageOnServer(dlGif.buffer, 'gif-pack');
+    const normAvif = await normalizeProductImageOnServer(dlAvif.buffer, 'avif-pack');
+    expect(['image/webp', 'image/jpeg']).toContain(normGif.mimeType);
+    expect(normGif.outputWidth).toBe(360);
+    expect(normGif.outputHeight).toBe(360);
+    expect(['image/webp', 'image/jpeg']).toContain(normAvif.mimeType);
+    expect(normAvif.outputWidth).toBe(360);
+    expect(normAvif.outputHeight).toBe(360);
+  });
+
+  it('strips internal generated SKUs while keeping manufacturer model numbers in queries', () => {
+    expect(isInternalGeneratedSku('PEN-NOX-BP-9459')).toBe(true);
+    expect(isInternalGeneratedSku('SCH-EXAM-COMP-3147')).toBe(true);
+    expect(isInternalGeneratedSku('OFF-PL-STAM-8832')).toBe(true);
+    expect(isInternalGeneratedSku('UB-150')).toBe(false);
+    expect(isInternalGeneratedSku('1029-A')).toBe(false);
+    expect(isInternalGeneratedSku('CASIO-FX991')).toBe(false);
+
+    expect(
+      buildProductImageSearchQuery({
+        title: 'NOX Ball Pen RED LUXOR',
+        sku: 'PEN-NOX-BP-9459',
+      })
+    ).toBe('NOX Ball Pen RED LUXOR');
+
+    expect(
+      buildProductImageSearchQuery({
+        title: 'EXAM COMPASS 1029-A',
+        sku: 'SCH-EXAM-COMP-3147',
+      })
+    ).toBe('EXAM COMPASS 1029-A');
+
+    expect(
+      buildProductImageSearchQuery({
+        title: 'Pilot Hi-Tecpoint V7 Pen',
+        brand: 'Pilot',
+        sku: 'UB-150',
+        pack_size: '0.7mm',
+      })
+    ).toBe('Pilot Pilot Hi-Tecpoint V7 Pen 0.7mm UB-150'.replace('Pilot Pilot', 'Pilot'));
+  });
+
+  it('stores per-candidate rejection reasons in rejected_candidates_json (never candidates_json) and executes 20261220 migration cleanly', async () => {
+    // 1. Vetter records per-candidate rejection details separately from candidates_json
+    const vetRes = await vetWebImageCandidates({
+      product: { title: 'Test Book' },
+      rawCandidates: [
+        {
+          imageUrl: 'https://www.shutterstock.com/watermarked.jpg',
+          sourcePageUrl: 'https://www.shutterstock.com/item',
+          domain: 'shutterstock.com',
+          title: 'Stock',
+          width: 800,
+          height: 800,
+          position: 1,
+          authorityTier: 'web',
+          authorityScore: -100,
+          isWatermarkedStockDomain: true,
+        },
+        {
+          imageUrl: 'https://cdn.example.com/blocked.jpg',
+          sourcePageUrl: 'https://cdn.example.com/page',
+          domain: 'cdn.example.com',
+          title: 'Blocked',
+          width: 600,
+          height: 600,
+          position: 2,
+          authorityTier: 'web',
+          authorityScore: 5,
+          isWatermarkedStockDomain: false,
+        },
+      ],
+      reserveAiAttempt: async () => true,
+      downloadCandidateFn: async () => {
+        throw new Error('Remote image host returned HTTP 403.');
+      },
+    });
+    expect(vetRes.candidates).toEqual([]);
+    expect(vetRes.rejectedCandidates).toHaveLength(2);
+    expect(vetRes.rejectedCandidates[0].stage).toBe('filter');
+    expect(vetRes.rejectedCandidates[1].stage).toBe('http');
+    expect(vetRes.rejectedCandidates[1].reason).toContain('HTTP 403');
+
+    // 2. Test 20261220_web_image_search_diagnostics.sql against real Postgres (PGlite)
+    const db = new PGlite();
+    try {
+      await db.exec(`
+        DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF;
+        END $$;
+        CREATE SCHEMA IF NOT EXISTS auth;
+        CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY, email TEXT);
+        CREATE TABLE IF NOT EXISTS public.products (id UUID PRIMARY KEY, title TEXT NOT NULL, images TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[]);
+        INSERT INTO public.products (id, title) VALUES
+          ('10000000-0000-4000-8000-000000000006', 'EXAM COMPASS 1029-A'),
+          ('10000000-0000-4000-8000-000000000009', '12th Paryavaran Shikshan'),
+          ('10000000-0000-4000-8000-000000000028', 'NOX Ball Pen RED LUXOR');
+      `);
+      await db.exec(
+        fs.readFileSync(
+          path.join(process.cwd(), 'supabase', 'migrations', '20261219_web_image_search_trials.sql'),
+          'utf8'
+        )
+      );
+      await db.exec(`
+        INSERT INTO public.product_image_search_runs (id, search_calls_used, max_search_calls)
+        VALUES ('99999999-9999-4999-8999-999999999999', 4, 45);
+        INSERT INTO public.product_image_search_items (
+          id, run_id, product_id, cohort_stratum, sort_order, status, default_query, edited_query, error_message
+        ) VALUES
+          ('aaaa0006-0000-4000-8000-000000000006', '99999999-9999-4999-8999-999999999999', '10000000-0000-4000-8000-000000000006', 'title_only', 6, 'pending', 'EXAM COMPASS 1029-A SCH-EXAM-COMP-3147', NULL, NULL),
+          ('aaaa0009-0000-4000-8000-000000000009', '99999999-9999-4999-8999-999999999999', '10000000-0000-4000-8000-000000000009', 'title_only', 9, 'failed', '12th Paryavaran Shikshan', 'Paryavaran Shikshan class 12 book cover Maharashtra', 'Search candidate URLs failed'),
+          ('aaaa0028-0000-4000-8000-000000000028', '99999999-9999-4999-8999-999999999999', '10000000-0000-4000-8000-000000000028', 'title_only', 28, 'failed', 'NOX Ball Pen RED LUXOR PEN-NOX-BP-9459', 'NOX Ball Pen RED LUXOR PEN-NOX-BP-9459', 'Search candidate URLs failed');
+      `);
+
+      await db.exec(
+        fs.readFileSync(
+          path.join(process.cwd(), 'supabase', 'migrations', '20261220_web_image_search_diagnostics.sql'),
+          'utf8'
+        )
+      );
+
+      const runRow = await db.query<{ search_calls_used: number }>(
+        `SELECT search_calls_used FROM public.product_image_search_runs WHERE id = '99999999-9999-4999-8999-999999999999'`
+      );
+      expect(runRow.rows[0].search_calls_used).toBe(4);
+
+      const itemRows = await db.query<{
+        sort_order: number;
+        status: string;
+        default_query: string;
+        edited_query: string | null;
+        error_message: string | null;
+      }>(
+        `SELECT sort_order, status, default_query, edited_query, error_message
+         FROM public.product_image_search_items ORDER BY sort_order ASC`
+      );
+      expect(itemRows.rows[0]).toMatchObject({
+        sort_order: 6,
+        status: 'pending',
+        default_query: 'EXAM COMPASS 1029-A',
+      });
+      expect(itemRows.rows[1]).toMatchObject({
+        sort_order: 9,
+        status: 'pending',
+        default_query: '12th Paryavaran Shikshan',
+        edited_query: 'Paryavaran Shikshan class 12 book cover Maharashtra', // preserved!
+        error_message: null,
+      });
+      expect(itemRows.rows[2]).toMatchObject({
+        sort_order: 28,
+        status: 'pending',
+        default_query: 'NOX Ball Pen RED LUXOR',
+        edited_query: null,
+        error_message: null,
+      });
+
+      const priv = await db.query<{ anon_sel: boolean }>(
+        `SELECT has_table_privilege('anon', 'public.product_image_search_items', 'SELECT') AS anon_sel`
+      );
+      expect(priv.rows[0].anon_sel).toBe(false);
+    } finally {
+      await db.close();
+    }
   });
 });

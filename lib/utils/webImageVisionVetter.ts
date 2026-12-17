@@ -12,19 +12,13 @@ import {
   parseAiJsonObject,
 } from '@/lib/utils/voiceProductAi';
 import { extractRateLimitCooldown } from '@/lib/utils/productImageVision';
+import {
+  RejectedCandidateStage,
+  RejectedWebCandidate,
+  VettedWebImageCandidate,
+} from '@/lib/utils/webImageSearchTypes';
 
-export type VettedWebImageCandidate = {
-  imageUrl: string;
-  sourcePageUrl: string;
-  domain: string;
-  title: string;
-  width: number;
-  height: number;
-  authorityTier: SearchAuthorityTier;
-  verificationStatus: 'verified' | 'not_verified';
-  visionNote: string;
-  previewDataUrl: string;
-};
+export type { VettedWebImageCandidate };
 
 export type DownloadedCandidateFrame = {
   raw: RawWebImageCandidate;
@@ -37,12 +31,60 @@ export type DownloadedCandidateFrame = {
 
 export type WebImageVettingResult = {
   candidates: VettedWebImageCandidate[];
+  rejectedCandidates: RejectedWebCandidate[];
   visionStatus: 'verified' | 'not_verified';
   aiAttemptsMade: number;
   visionRateLimited: boolean;
   retryAfterSeconds: number;
   visionSummary: string;
 };
+
+function classifyDownloadRejection(err: unknown): {
+  stage: RejectedCandidateStage;
+  reason: string;
+} {
+  const msg = err instanceof Error ? err.message : String(err || 'Unknown download error');
+  const lower = msg.toLowerCase();
+
+  if (lower.includes('low resolution')) {
+    return { stage: 'resolution', reason: msg };
+  }
+  if (lower.includes('blocked') || lower.includes('private or reserved') || lower.includes('https')) {
+    return { stage: 'ssrf', reason: msg };
+  }
+  if (lower.includes('timed out') || lower.includes('timeout') || lower.includes('aborted')) {
+    return { stage: 'timeout', reason: msg };
+  }
+  if (lower.includes('exceeds') || lower.includes('limit') || lower.includes('size')) {
+    return { stage: 'size', reason: msg };
+  }
+  if (
+    lower.includes('format') ||
+    lower.includes('html') ||
+    lower.includes('svg') ||
+    lower.includes('pdf') ||
+    lower.includes('heic') ||
+    lower.includes('unrecognized') ||
+    lower.includes('content-type') ||
+    lower.includes('empty')
+  ) {
+    return { stage: 'format', reason: msg };
+  }
+  if (lower.includes('returned http')) {
+    return { stage: 'http', reason: msg };
+  }
+  if (
+    lower.includes('tls') ||
+    lower.includes('cert') ||
+    lower.includes('err_') ||
+    lower.includes('econn') ||
+    lower.includes('enotfound') ||
+    lower.includes('socket')
+  ) {
+    return { stage: 'tls', reason: msg };
+  }
+  return { stage: 'download', reason: msg };
+}
 
 async function callGroqVisionMultiCandidate(params: {
   apiKey: string;
@@ -135,11 +177,27 @@ export async function vetWebImageCandidates(params: {
 }): Promise<WebImageVettingResult> {
   const maxReturn = Math.min(4, Math.max(1, params.maxCandidatesToReturn ?? 4));
   const downloadFn = params.downloadCandidateFn ?? downloadExternalImageSafely;
+  const rejectedCandidates: RejectedWebCandidate[] = [];
+
+  // Record pre-filtered watermark/stock candidates so admin sees why they were skipped
+  for (const raw of params.rawCandidates) {
+    if (raw.isWatermarkedStockDomain) {
+      rejectedCandidates.push({
+        imageUrl: raw.imageUrl,
+        sourcePageUrl: raw.sourcePageUrl,
+        domain: raw.domain,
+        stage: 'filter',
+        reason: `Skipped watermarked/stock domain (${raw.domain || 'stock host'}).`,
+      });
+    }
+  }
+
   const ranked = rankRawWebCandidates(params.rawCandidates, params.product.brand).slice(0, 8);
 
   if (ranked.length === 0) {
     return {
       candidates: [],
+      rejectedCandidates,
       visionStatus: 'not_verified',
       aiAttemptsMade: 0,
       visionRateLimited: false,
@@ -157,7 +215,7 @@ export async function vetWebImageCandidates(params: {
         const img = await downloadFn(cand.imageUrl, { timeoutMs: 5_000 });
         const thumb = await createCompactWebCandidateThumbnail(img.buffer, 320);
         if (Math.max(thumb.width, thumb.height) < 250) {
-          throw new Error('Low resolution candidate skipped');
+          throw new Error(`Low resolution (${thumb.width}×${thumb.height} px < 250 px min).`);
         }
         return {
           raw: {
@@ -175,21 +233,37 @@ export async function vetWebImageCandidates(params: {
       })
     );
 
-    for (const item of settled) {
-      if (item.status === 'fulfilled' && downloadedFrames.length < 6) {
-        downloadedFrames.push(item.value);
+    settled.forEach((outcome, idx) => {
+      const cand = slice[idx];
+      if (outcome.status === 'fulfilled') {
+        if (downloadedFrames.length < 6) {
+          downloadedFrames.push(outcome.value);
+        }
+      } else {
+        const classified = classifyDownloadRejection(outcome.reason);
+        rejectedCandidates.push({
+          imageUrl: cand.imageUrl,
+          sourcePageUrl: cand.sourcePageUrl,
+          domain: cand.domain,
+          stage: classified.stage,
+          reason: classified.reason.slice(0, 240),
+        });
       }
-    }
+    });
   }
 
   if (downloadedFrames.length === 0) {
     return {
       candidates: [],
+      rejectedCandidates,
       visionStatus: 'not_verified',
       aiAttemptsMade: 0,
       visionRateLimited: false,
       retryAfterSeconds: 0,
-      visionSummary: 'Search candidate URLs failed safe download or real-image verification.',
+      visionSummary:
+        rejectedCandidates[0]
+          ? `All ${rejectedCandidates.length} candidate(s) failed safe download/verification (e.g. ${rejectedCandidates[0].reason}).`
+          : 'Search candidate URLs failed safe download or real-image verification.',
     };
   }
 
@@ -206,6 +280,7 @@ export async function vetWebImageCandidates(params: {
       visionNote: summary,
       previewDataUrl: frame.previewDataUrl,
     })),
+    rejectedCandidates,
     visionStatus: 'not_verified',
     aiAttemptsMade,
     visionRateLimited: rateLimited,
@@ -348,7 +423,7 @@ Return ONLY a strict JSON object:
   for (let i = 0; i < downloadedFrames.length; i++) {
     const frame = downloadedFrames[i];
     const verdict = verdictByIdx.get(i + 1);
-    if (verdict?.accepted) {
+    if (verdict?.accepted && acceptedCandidates.length < maxReturn) {
       acceptedCandidates.push({
         imageUrl: frame.raw.imageUrl,
         sourcePageUrl: frame.raw.sourcePageUrl,
@@ -361,12 +436,20 @@ Return ONLY a strict JSON object:
         visionNote: verdict.note || 'Verified matching brand, colour, pack size & quality.',
         previewDataUrl: frame.previewDataUrl,
       });
+    } else if (!verdict?.accepted) {
+      rejectedCandidates.push({
+        imageUrl: frame.raw.imageUrl,
+        sourcePageUrl: frame.raw.sourcePageUrl,
+        domain: frame.raw.domain,
+        stage: 'vision',
+        reason: verdict?.note || 'Rejected by Vision check (brand, colour, pack size, watermark, or quality).',
+      });
     }
-    if (acceptedCandidates.length >= maxReturn) break;
   }
 
   return {
     candidates: acceptedCandidates,
+    rejectedCandidates,
     visionStatus: 'verified',
     aiAttemptsMade: actualAiAttempts,
     visionRateLimited: false,
