@@ -46,10 +46,12 @@ import {
   combineCrossInvoiceProductQuantity,
   detectContinuationPages,
   detectRepeatedInvoices,
+  groupHasImportedItems,
   InvoiceGroup,
   mergeInvoiceGroupIntoPrevious,
   PastInvoiceSummary,
 } from '@/lib/utils/invoiceReviewHelpers';
+import type { DuplicateInvoiceConflict } from '@/lib/actions/invoiceTracking';
 import {
   renderPdfFileToPageImages,
   rotateImageBlob90Clockwise,
@@ -65,6 +67,8 @@ import { useAppAuth } from '@/components/Providers';
 type InvoiceProductParserProps = {
   categories: Category[];
   mode?: 'inline' | 'modal';
+  resumeUploadId?: string;
+  resumeDocumentId?: string;
   onClose?: () => void;
   onImportComplete?: (summary: { created: number; restocked: number }) => void;
   onFillSingleProduct?: (fields: ExtractedProductFields) => void;
@@ -139,21 +143,29 @@ function namespaceGroupItems(
   fileName: string,
   pageNumber: number,
   invoiceNumber: string,
-  rawItems: ParsedInvoiceItem[]
+  rawItems: ParsedInvoiceItem[],
+  documentId?: string,
+  uploadId?: string
 ): ParsedInvoiceItem[] {
   return rawItems.map((item, idx) => ({
     ...item,
-    tempId: `${groupId}::${item.tempId || `row-${idx + 1}`}`,
+    tempId: item.tempId?.startsWith(`${groupId}::`)
+      ? item.tempId
+      : `${groupId}::${item.tempId || `row-${idx + 1}`}`,
     sourceFileName: item.sourceFileName || fileName,
     pageNumber: item.pageNumber ?? pageNumber,
     invoiceNumber: item.invoiceNumber || invoiceNumber || undefined,
     invoiceGroupId: groupId,
+    documentId: item.documentId || documentId,
+    uploadId: item.uploadId || uploadId,
   }));
 }
 
 export function InvoiceProductParser({
   categories,
   mode = 'inline',
+  resumeUploadId,
+  resumeDocumentId,
   onClose,
   onImportComplete,
   onFillSingleProduct,
@@ -194,6 +206,11 @@ export function InvoiceProductParser({
   const [groups, setGroups] = useState<InvoiceGroup[]>([]);
   const [expandedRowIds, setExpandedRowIds] = useState<Record<string, boolean>>({});
   const [defaultCategoryId, setDefaultCategoryId] = useState('');
+  const [loadingResume, setLoadingResume] = useState(false);
+  const [confirmedDuplicateKeys, setConfirmedDuplicateKeys] = useState<string[]>([]);
+  const [pendingDuplicateConflicts, setPendingDuplicateConflicts] = useState<
+    DuplicateInvoiceConflict[]
+  >([]);
   const [importFeedback, setImportFeedback] = useState<{
     created: number;
     restocked: number;
@@ -231,6 +248,154 @@ export function InvoiceProductParser({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!resumeUploadId && !resumeDocumentId) return;
+    let active = true;
+    setLoadingResume(true);
+    setErrorMsg('');
+
+    const qs = resumeUploadId
+      ? `resumeUpload=${encodeURIComponent(resumeUploadId)}`
+      : `resumeDocument=${encodeURIComponent(resumeDocumentId || '')}`;
+
+    fetch(`/api/admin/invoices?${qs}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active) return;
+        if (!data?.ok || !Array.isArray(data.documents)) {
+          setErrorMsg(data?.error || 'Could not reopen saved invoice session.');
+          return;
+        }
+        const upload = data.upload;
+        const hydratedGroups: InvoiceGroup[] = data.documents.map((entry: any) => {
+          const doc = entry.document;
+          const previews: Array<{ signedUrl?: string | null; pageNumber: number }> =
+            entry.pagePreviews || [];
+          const primaryPreview = previews[0]?.signedUrl || '';
+          const mappedStatus: InvoiceGroup['status'] =
+            doc.status === 'pending'
+              ? 'queued'
+              : doc.status === 'parse_failed'
+                ? 'failed'
+                : doc.status === 'skipped'
+                  ? 'skipped'
+                  : 'ready';
+
+          const mappedItems: ParsedInvoiceItem[] = (entry.items || []).map((it: any) => {
+            const snap = it.payload_snapshot || {};
+            const isAlreadyImported =
+              it.import_status === 'created' || it.import_status === 'restocked';
+            return {
+              tempId: it.client_row_id,
+              dbItemId: it.id,
+              documentId: doc.id,
+              uploadId: doc.upload_id,
+              lineNumber: it.line_number || 1,
+              rawLine: it.raw_line || '',
+              title: it.title || '',
+              description: snap.description || '',
+              category_id: it.category_id || '',
+              category_name: it.category_name || '',
+              subcategory: it.subcategory || '',
+              brand: it.brand || '',
+              publication: it.publication || '',
+              author: it.author || '',
+              isbn: it.isbn || '',
+              sku: it.sku || '',
+              hsn: it.hsn || '',
+              gstPercent: it.gst_percent ?? null,
+              edition: snap.edition || '',
+              subject: snap.subject || '',
+              language: snap.language || '',
+              pack_size: snap.pack_size || '',
+              material: snap.material || '',
+              binding: snap.binding || '',
+              grade_level: snap.grade_level || '',
+              mrp: it.mrp ?? null,
+              price: Number(it.selling_price ?? 0),
+              purchaseRate: it.purchase_rate ?? null,
+              lineAmount: it.line_amount ?? null,
+              quantity: Number(it.quantity ?? 0),
+              freeQuantity: Number(it.free_quantity ?? 0),
+              stock: Number(it.stock ?? 0),
+              mrpSource: it.mrp_source || 'missing',
+              needsReview: Boolean(snap.needsReview),
+              reviewReason: snap.reviewReason || '',
+              notes: it.notes || '',
+              confidence: it.confidence || 'medium',
+              matchedProductId: it.product_id || snap.matchedProductId || null,
+              matchedProductTitle: snap.matchedProductTitle || null,
+              matchedProductStock: snap.matchedProductStock ?? null,
+              matchReason: snap.matchReason || null,
+              action: it.action || 'create',
+              selected: isAlreadyImported ? false : Boolean(it.selected),
+              imported: isAlreadyImported,
+              importedProductId: isAlreadyImported ? it.product_id : null,
+              importError: it.import_error || undefined,
+              sourceFileName: upload?.file_name || 'Resumed Invoice',
+              pageNumber: doc.page_number,
+              invoiceNumber: doc.invoice_number || undefined,
+              invoiceGroupId: doc.id,
+            };
+          });
+
+          const anyImported = mappedItems.some((item) => item.imported);
+          return {
+            groupId: doc.id,
+            uploadId: doc.upload_id,
+            documentId: doc.id,
+            documentStatus: doc.status,
+            hasImportedItems: anyImported,
+            sourceFileName: upload?.file_name || 'Resumed Invoice',
+            pageNumber: doc.page_number,
+            totalPages: upload?.page_count || data.documents.length,
+            mergedPages:
+              Array.isArray(doc.merged_pages) && doc.merged_pages.length > 0
+                ? doc.merged_pages
+                : [doc.page_number],
+            status: mappedStatus,
+            skipReason: doc.skip_reason || undefined,
+            errorMessage: doc.error_message || undefined,
+            rotationDeg: doc.rotation_deg || 0,
+            previewUrl: primaryPreview || undefined,
+            providerUsed: doc.model_used
+              ? `${doc.provider_used || 'ai'} (${doc.model_used})`
+              : doc.provider_used || undefined,
+            invoice: {
+              supplierName: doc.supplier_name || '',
+              invoiceNumber: doc.invoice_number || '',
+              invoiceDate: doc.invoice_date || '',
+              invoiceType: doc.invoice_type || 'mixed',
+              invoiceTotal:
+                doc.invoice_total !== null && doc.invoice_total !== undefined
+                  ? Number(doc.invoice_total)
+                  : null,
+              warnings: Array.isArray(doc.warnings) ? doc.warnings : [],
+              sourceFileName: upload?.file_name || 'Resumed Invoice',
+              pageNumber: doc.page_number,
+              sourceType: upload?.file_type === 'pdf' ? 'pdf_page' : 'image',
+            },
+            items: mappedItems,
+          };
+        });
+
+        setGroups(hydratedGroups);
+        setNoticeMsg(
+          `Reopened saved upload "${upload?.file_name || 'Invoice'}". Pending, failed, or partially imported items can be completed without restocking already-imported rows.`
+        );
+      })
+      .catch(() => {
+        if (active) setErrorMsg('Failed to load saved invoice upload.');
+      })
+      .finally(() => {
+        if (active) setLoadingResume(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [resumeUploadId, resumeDocumentId]);
 
   useEffect(() => {
     const urls = previewUrlsRef.current;
@@ -278,22 +443,38 @@ export function InvoiceProductParser({
   };
 
   const callExtractEndpointForImage = async (params: {
-    imageBlob: Blob;
+    imageBlob?: Blob;
+    uploadId?: string;
+    documentId?: string;
+    rotationDeg?: number;
     sourceFileName: string;
     pageNumber: number;
     sourceType: 'image' | 'pdf_page';
     extraText?: string;
-  }): Promise<ExtractedInvoiceResult> => {
-    const compressed = await compressInvoiceImageIfNeeded(
-      params.imageBlob,
-      limits.maxPageImageBytes
-    );
+  }): Promise<
+    ExtractedInvoiceResult & {
+      documentId?: string;
+      uploadId?: string;
+      pageImagePath?: string;
+    }
+  > => {
     const formData = new FormData();
-    formData.append(
-      'invoiceFile',
-      compressed,
-      `${params.sourceFileName || 'invoice'}-p${params.pageNumber}.jpg`
-    );
+    if (params.imageBlob) {
+      const compressed = await compressInvoiceImageIfNeeded(
+        params.imageBlob,
+        limits.maxPageImageBytes
+      );
+      formData.append(
+        'invoiceFile',
+        compressed,
+        `${params.sourceFileName || 'invoice'}-p${params.pageNumber}.jpg`
+      );
+    }
+    if (params.uploadId) formData.append('uploadId', params.uploadId);
+    if (params.documentId) formData.append('documentId', params.documentId);
+    if (params.rotationDeg !== undefined) {
+      formData.append('rotationDeg', String(params.rotationDeg));
+    }
     formData.append('sourceType', params.sourceType);
     formData.append('sourceFileName', params.sourceFileName);
     formData.append('pageNumber', String(params.pageNumber));
@@ -315,6 +496,9 @@ export function InvoiceProductParser({
       ok?: boolean;
       error?: string;
       fallbackNotice?: string;
+      documentId?: string;
+      uploadId?: string;
+      pageImagePath?: string;
     };
 
     if (!res.ok || !data.ok) {
@@ -327,11 +511,105 @@ export function InvoiceProductParser({
     return data;
   };
 
+  /**
+   * Initializes upload & document tracking rows and saves ALL page images upfront BEFORE AI parsing begins
+   * so closing the tab mid-batch never loses unparsed pages or uploaded images.
+   */
+  const createUploadAndSaveAllPageImages = async (params: {
+    fileName: string;
+    fileType: 'pdf' | 'image' | 'text';
+    fileSizeBytes?: number | null;
+    groupsToInit: InvoiceGroup[];
+  }): Promise<InvoiceGroup[]> => {
+    try {
+      const initRes = await fetch('/api/admin/invoices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileName: params.fileName,
+          fileType: params.fileType,
+          fileSizeBytes: params.fileSizeBytes ?? null,
+          pageCount: params.groupsToInit.length,
+          initialPages: params.groupsToInit.map((g) => ({
+            pageNumber: g.pageNumber,
+            status: g.status === 'skipped' ? 'skipped' : 'pending',
+            skipReason: g.skipReason,
+            rotationDeg: g.rotationDeg || 0,
+          })),
+        }),
+      });
+      if (!initRes.ok) return params.groupsToInit;
+      const initData = await initRes.json();
+      const uploadId = String(initData?.upload?.id || '');
+      const docsList: Array<{ id: string; page_number: number; status?: string }> =
+        Array.isArray(initData?.documents) ? initData.documents : [];
+      if (!uploadId || docsList.length === 0) return params.groupsToInit;
+
+      const docByPage = new Map(docsList.map((d) => [Number(d.page_number), d]));
+      const linked = params.groupsToInit.map((g) => {
+        const matched = docByPage.get(g.pageNumber);
+        return matched
+          ? {
+              ...g,
+              uploadId,
+              documentId: matched.id,
+              documentStatus: matched.status || (g.status === 'skipped' ? 'skipped' : 'pending'),
+            }
+          : g;
+      });
+
+      // Persist EVERY rendered page image (even skipped/queued) before starting AI extraction
+      const uploadTargets = linked.filter((g) => Boolean(g.imageBlob && g.documentId));
+      if (uploadTargets.length > 0) {
+        setRenderStatusText(`Saving ${uploadTargets.length} page image(s) securely...`);
+        let imgCursor = 0;
+        const uploadImgWorker = async () => {
+          while (imgCursor < uploadTargets.length) {
+            const idx = imgCursor++;
+            const g = uploadTargets[idx];
+            if (!g?.imageBlob || !g.documentId) continue;
+            try {
+              const compressed = await compressInvoiceImageIfNeeded(
+                g.imageBlob,
+                limits.maxPageImageBytes
+              );
+              const fd = new FormData();
+              fd.append('pageImage', compressed, `page-${g.pageNumber}.jpg`);
+              fd.append('uploadId', uploadId);
+              fd.append('pageNumber', String(g.pageNumber));
+              fd.append('rotationDeg', String(g.rotationDeg || 0));
+              await fetch(`/api/admin/invoices/${encodeURIComponent(g.documentId)}/page-image`, {
+                method: 'POST',
+                body: fd,
+              });
+            } catch {
+              // Non-fatal: parse endpoint also attempts store
+            }
+          }
+        };
+        await Promise.all(
+          Array.from({ length: Math.min(3, uploadTargets.length) }, () => uploadImgWorker())
+        );
+      }
+
+      return linked;
+    } catch {
+      return params.groupsToInit;
+    }
+  };
+
   const parseSingleGroup = async (
     targetGroup: InvoiceGroup,
     sourceTypeOverride?: 'image' | 'pdf_page',
     allowTransientRetry = false
   ) => {
+    if (groupHasImportedItems(targetGroup)) {
+      setErrorMsg(
+        `Page ${targetGroup.pageNumber}: Blocked re-parse because this invoice already has imported items.`
+      );
+      return;
+    }
+
     setGroups((prev) =>
       prev.map((g) =>
         g.groupId === targetGroup.groupId
@@ -341,12 +619,15 @@ export function InvoiceProductParser({
     );
 
     try {
-      if (!targetGroup.imageBlob) {
+      if (!targetGroup.imageBlob && !targetGroup.documentId) {
         throw new Error('No page image available to parse.');
       }
 
       const data = await callExtractEndpointForImage({
         imageBlob: targetGroup.imageBlob,
+        uploadId: targetGroup.uploadId,
+        documentId: targetGroup.documentId,
+        rotationDeg: targetGroup.rotationDeg,
         sourceFileName: targetGroup.sourceFileName,
         pageNumber: targetGroup.pageNumber,
         sourceType:
@@ -361,7 +642,9 @@ export function InvoiceProductParser({
         targetGroup.sourceFileName,
         targetGroup.pageNumber,
         data.invoice.invoiceNumber,
-        data.items || []
+        data.items || [],
+        data.documentId || targetGroup.documentId,
+        data.uploadId || targetGroup.uploadId
       );
 
       setGroups((prev) =>
@@ -369,6 +652,9 @@ export function InvoiceProductParser({
           g.groupId === targetGroup.groupId
             ? {
                 ...g,
+                documentId: data.documentId || g.documentId,
+                uploadId: data.uploadId || g.uploadId,
+                documentStatus: isNonInvoice ? 'skipped' : 'parsed',
                 status: isNonInvoice ? 'skipped' : 'ready',
                 skipReason: isNonInvoice
                   ? data.invoice.skipReason || 'Non-invoice or blank page'
@@ -402,13 +688,48 @@ export function InvoiceProductParser({
       setGroups((prev) =>
         prev.map((g) =>
           g.groupId === targetGroup.groupId
-            ? { ...g, status: 'failed', errorMessage: msg }
+            ? {
+                ...g,
+                documentStatus: 'parse_failed',
+                status: 'failed',
+                errorMessage: msg,
+              }
             : g
         )
       );
       if (err?.status === 429 || /rate limit|429|quota/i.test(msg)) {
         await new Promise((r) => setTimeout(r, 900));
       }
+    }
+  };
+
+  const handleParseAllPendingGroups = async () => {
+    const queue = groups.filter(
+      (g) => (g.status === 'queued' || g.status === 'failed') && !groupHasImportedItems(g)
+    );
+    if (queue.length === 0) return;
+
+    setParsing(true);
+    let idxCursor = 0;
+    const worker = async (workerIdx: number) => {
+      if (workerIdx > 0) await new Promise((r) => setTimeout(r, workerIdx * 700));
+      while (idxCursor < queue.length) {
+        const i = idxCursor++;
+        const target = queue[i];
+        if (!target) break;
+        await parseSingleGroup(
+          target,
+          target.invoice.sourceType === 'pdf_page' ? 'pdf_page' : 'image',
+          true
+        );
+      }
+    };
+    try {
+      await Promise.all(
+        Array.from({ length: Math.min(PDF_PARSE_CONCURRENCY, queue.length) }, (_, i) => worker(i))
+      );
+    } finally {
+      setParsing(false);
     }
   };
 
@@ -421,18 +742,50 @@ export function InvoiceProductParser({
     setErrorMsg('');
     setNoticeMsg('');
     setImportFeedback(null);
+    setPendingDuplicateConflicts([]);
+    setConfirmedDuplicateKeys([]);
     clearTrackedPreviews();
 
     // Case 1: Pasted raw text only
     if (!selectedFile) {
       setParsing(true);
       try {
+        const initText = await createUploadAndSaveAllPageImages({
+          fileName: 'Pasted Text',
+          fileType: 'text',
+          groupsToInit: [
+            {
+              groupId: `text-1-${Date.now()}`,
+              sourceFileName: 'Pasted Text',
+              pageNumber: 1,
+              totalPages: 1,
+              mergedPages: [1],
+              status: 'queued',
+              rotationDeg: 0,
+              invoice: {
+                supplierName: '',
+                invoiceNumber: '',
+                invoiceDate: '',
+                invoiceType: 'text',
+                invoiceTotal: null,
+                warnings: [],
+                sourceType: 'text',
+                sourceFileName: 'Pasted Text',
+                pageNumber: 1,
+              },
+              items: [],
+            },
+          ],
+        });
+        const trackedDoc = initText[0];
         const res = await fetch('/api/admin/products/invoice-extract', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             rawText: rawText.trim(),
             provider: providerPref,
+            uploadId: trackedDoc?.uploadId,
+            documentId: trackedDoc?.documentId,
             categories: categories.map((c) => ({ id: c.id, name: c.name })),
           }),
         });
@@ -440,22 +793,29 @@ export function InvoiceProductParser({
           ok?: boolean;
           error?: string;
           fallbackNotice?: string;
+          documentId?: string;
+          uploadId?: string;
         };
         if (!res.ok || !data.ok) {
           setErrorMsg(data.error || 'Could not parse pasted invoice text.');
           return;
         }
-        const gid = `text-1-${Date.now()}`;
+        const gid = trackedDoc?.documentId || `text-1-${Date.now()}`;
         const nsItems = namespaceGroupItems(
           gid,
           'Pasted Text',
           1,
           data.invoice.invoiceNumber,
-          data.items || []
+          data.items || [],
+          data.documentId || trackedDoc?.documentId,
+          data.uploadId || trackedDoc?.uploadId
         );
         setGroups([
           {
             groupId: gid,
+            uploadId: data.uploadId || trackedDoc?.uploadId,
+            documentId: data.documentId || trackedDoc?.documentId,
+            documentStatus: 'parsed',
             sourceFileName: 'Pasted Text',
             pageNumber: 1,
             totalPages: 1,
@@ -479,7 +839,7 @@ export function InvoiceProductParser({
       return;
     }
 
-    // Case 2: PDF file -> split & render pages in browser, then parse with limited concurrency
+    // Case 2: PDF file -> split & render pages in browser, save all images upfront, then parse with limited concurrency
     if (isPdfFile(selectedFile)) {
       setRenderingPdf(true);
       setParsing(true);
@@ -495,15 +855,12 @@ export function InvoiceProductParser({
           },
         });
 
-        setRenderingPdf(false);
-        setRenderStatusText('');
-
         for (const p of renderedPages) {
           previewUrlsRef.current.push(p.previewUrl);
         }
 
         const batchNonce = Date.now();
-        const initialGroups: InvoiceGroup[] = renderedPages.map((p) => ({
+        const draftGroups: InvoiceGroup[] = renderedPages.map((p) => ({
           groupId: `pdf-${batchNonce}-p${p.pageNumber}`,
           sourceFileName: p.sourceFileName,
           pageNumber: p.pageNumber,
@@ -528,10 +885,20 @@ export function InvoiceProductParser({
           items: [],
         }));
 
-        setGroups(initialGroups);
+        // Persist upload batch & ALL page images BEFORE AI parsing begins
+        const trackedGroups = await createUploadAndSaveAllPageImages({
+          fileName: selectedFile.name,
+          fileType: 'pdf',
+          fileSizeBytes: selectedFile.size,
+          groupsToInit: draftGroups,
+        });
+
+        setRenderingPdf(false);
+        setRenderStatusText('');
+        setGroups(trackedGroups);
 
         // Concurrent worker pool for non-blank pages
-        const queue = initialGroups.filter((g) => g.status === 'queued');
+        const queue = trackedGroups.filter((g) => g.status === 'queued');
         let nextIndex = 0;
 
         const worker = async (workerIdx: number) => {
@@ -563,20 +930,20 @@ export function InvoiceProductParser({
       return;
     }
 
-    // Case 3: Existing single image flow (unchanged behavior wrapped in 1 group)
+    // Case 3: Single image upload -> save image & upload record, then parse
     setParsing(true);
     try {
       const gid = `img-${Date.now()}-p1`;
       const imgUrl = previewUrl || URL.createObjectURL(selectedFile);
       if (!previewUrl) previewUrlsRef.current.push(imgUrl);
 
-      const singleGroup: InvoiceGroup = {
+      const singleDraft: InvoiceGroup = {
         groupId: gid,
         sourceFileName: selectedFile.name,
         pageNumber: 1,
         totalPages: 1,
         mergedPages: [1],
-        status: 'parsing',
+        status: 'queued',
         rotationDeg: 0,
         imageBlob: selectedFile,
         previewUrl: imgUrl,
@@ -593,18 +960,42 @@ export function InvoiceProductParser({
         },
         items: [],
       };
-      setGroups([singleGroup]);
-      await parseSingleGroup(singleGroup, 'image');
+      const trackedSingle = await createUploadAndSaveAllPageImages({
+        fileName: selectedFile.name,
+        fileType: 'image',
+        fileSizeBytes: selectedFile.size,
+        groupsToInit: [singleDraft],
+      });
+      setGroups(trackedSingle);
+      await parseSingleGroup(trackedSingle[0], 'image');
     } finally {
       setParsing(false);
     }
   };
 
   const handleRotateAndReparseGroup = async (group: InvoiceGroup) => {
-    if (!group.imageBlob) return;
+    if (groupHasImportedItems(group)) {
+      setErrorMsg('Cannot rotate or re-parse an invoice that already has imported items.');
+      return;
+    }
+
+    let sourceBlob = group.imageBlob;
+    if (!sourceBlob && group.previewUrl) {
+      try {
+        const res = await fetch(group.previewUrl);
+        if (res.ok) sourceBlob = await res.blob();
+      } catch {
+        // Handled below
+      }
+    }
+    if (!sourceBlob) {
+      setErrorMsg('Page image unavailable to rotate.');
+      return;
+    }
+
     try {
       const { rotatedBlob, previewUrl: rotatedPreview } = await rotateImageBlob90Clockwise(
-        group.imageBlob,
+        sourceBlob,
         limits.maxPageImageBytes
       );
       previewUrlsRef.current.push(rotatedPreview);
@@ -631,6 +1022,10 @@ export function InvoiceProductParser({
   };
 
   const handleForceParseSkippedGroup = async (group: InvoiceGroup) => {
+    if (groupHasImportedItems(group)) {
+      setErrorMsg('Cannot re-parse an invoice that already has imported items.');
+      return;
+    }
     // Pass sourceType 'image' when user explicitly clicks "Parse anyway" so AI extracts all visible rows conservatively
     await parseSingleGroup(group, 'image');
   };
@@ -836,30 +1231,35 @@ export function InvoiceProductParser({
     };
   }, [groups]);
 
-  const handleImportConfirmed = async () => {
-    const createTargets: ParsedInvoiceItem[] = [];
-    const restockTargets: ParsedInvoiceItem[] = [];
+  const handleImportConfirmed = async (overrideConfirmedKeys?: string[]) => {
+    const createTargets: Array<{ row: ParsedInvoiceItem; group: InvoiceGroup }> = [];
+    const restockTargets: Array<{ row: ParsedInvoiceItem; group: InvoiceGroup }> = [];
     const activeGroupRecords = new Map<string, InvoiceImportRecordInput>();
+    const docIdsToSync = new Map<string, InvoiceGroup>();
 
     for (const g of groups) {
       let groupSelectedCount = 0;
       for (const r of g.items) {
         if (r.imported || !r.selected) continue;
         if (r.action === 'create') {
-          createTargets.push(r);
+          createTargets.push({ row: r, group: g });
           groupSelectedCount += 1;
         } else if (r.action === 'restock' && r.matchedProductId) {
-          restockTargets.push(r);
+          restockTargets.push({ row: r, group: g });
           groupSelectedCount += 1;
         }
       }
-      if (groupSelectedCount > 0 && g.invoice.invoiceNumber) {
-        activeGroupRecords.set(g.groupId, {
-          supplierName: g.invoice.supplierName,
-          invoiceNumber: g.invoice.invoiceNumber,
-          pageNumber: g.pageNumber,
-          itemCount: groupSelectedCount,
-        });
+      if (groupSelectedCount > 0) {
+        if (g.documentId) docIdsToSync.set(g.documentId, g);
+        if (g.invoice.invoiceNumber) {
+          activeGroupRecords.set(g.groupId, {
+            documentId: g.documentId,
+            supplierName: g.invoice.supplierName,
+            invoiceNumber: g.invoice.invoiceNumber,
+            pageNumber: g.pageNumber,
+            itemCount: groupSelectedCount,
+          });
+        }
       }
     }
 
@@ -881,7 +1281,7 @@ export function InvoiceProductParser({
       }
     }
 
-    for (const row of createTargets) {
+    for (const { row } of createTargets) {
       const locPrefix = row.pageNumber ? `Page ${row.pageNumber}, Line #${row.lineNumber}` : `Line #${row.lineNumber}`;
       if (!row.title.trim()) {
         setErrorMsg(`${locPrefix}: Product title cannot be empty.`);
@@ -907,13 +1307,27 @@ export function InvoiceProductParser({
 
     setImporting(true);
     setErrorMsg('');
+    setPendingDuplicateConflicts([]);
     setImportFeedback(null);
 
     try {
-      const createInputs: InvoiceCreateItemInput[] = createTargets.map((row) => {
+      // Persist any edited pending fields cleanly before running atomic DB import
+      await Promise.all(
+        Array.from(docIdsToSync.entries()).map(([docId, grp]) =>
+          fetch(`/api/admin/invoices/${encodeURIComponent(docId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: grp.items }),
+          }).catch(() => null)
+        )
+      );
+
+      const createInputs: InvoiceCreateItemInput[] = createTargets.map(({ row, group }) => {
         const meta = sanitizeCatalogMetadata(row);
         return {
           clientRowId: row.tempId,
+          documentId: row.documentId || group.documentId,
+          dbItemId: row.dbItemId,
           title: row.title.trim(),
           description:
             row.description.trim() ||
@@ -927,8 +1341,10 @@ export function InvoiceProductParser({
         };
       });
 
-      const restockInputs: InvoiceRestockInput[] = restockTargets.map((row) => ({
+      const restockInputs: InvoiceRestockInput[] = restockTargets.map(({ row, group }) => ({
         clientRowId: row.tempId,
+        documentId: row.documentId || group.documentId,
+        dbItemId: row.dbItemId,
         productId: row.matchedProductId!,
         title: row.title,
         addStock: Math.max(0, Math.round(Number(row.stock) || 0)),
@@ -936,11 +1352,23 @@ export function InvoiceProductParser({
         mrp: row.mrp !== null && row.mrp > 0 ? Number(row.mrp) : undefined,
       }));
 
+      const keysToSend = overrideConfirmedKeys ?? confirmedDuplicateKeys;
+
       const res = await importInvoiceProducts({
         createItems: createInputs,
         restockItems: restockInputs,
         invoiceRecords: Array.from(activeGroupRecords.values()),
+        confirmedDuplicateKeys: keysToSend,
       });
+
+      if (res.requiresDuplicateConfirmation && res.duplicateInvoiceConflicts?.length) {
+        setPendingDuplicateConflicts(res.duplicateInvoiceConflicts);
+        setErrorMsg(
+          res.error ||
+            'Duplicate invoice confirmation required: review previously imported invoice(s) below before proceeding.'
+        );
+        return;
+      }
 
       setGroups((prev) => applyPartialImportOutcome(prev, res));
 
@@ -1035,7 +1463,7 @@ export function InvoiceProductParser({
             >
               <option value="auto">Auto (Gemini Vision first)</option>
               <option value="gemini">Gemini Vision (Recommended)</option>
-              <option value="groq">Groq Vision (Llama 4)</option>
+              <option value="groq">Groq Vision (Qwen 3.8)</option>
             </select>
           </div>
         </div>
@@ -1201,10 +1629,66 @@ export function InvoiceProductParser({
           </div>
         </div>
 
+        {loadingResume && (
+          <div className="mt-3 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-xs sm:text-sm text-indigo-800 dark:text-indigo-200 flex items-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+            <span>Loading saved invoice session &amp; page images...</span>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="mt-3 p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs sm:text-sm text-red-700 dark:text-red-300 flex items-start gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {pendingDuplicateConflicts.length > 0 && (
+          <div className="mt-3 p-4 rounded-xl bg-red-50 dark:bg-red-950/50 border-2 border-red-300 dark:border-red-800 text-xs sm:text-sm text-red-900 dark:text-red-100 space-y-2">
+            <p className="font-bold flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+              Explicit Confirmation Required: Previously Imported Invoice(s) Detected
+            </p>
+            <ul className="list-disc pl-5 text-xs space-y-1">
+              {pendingDuplicateConflicts.map((c) => (
+                <li key={c.key}>
+                  <strong>{c.supplierName || 'Supplier'}</strong> - Invoice{' '}
+                  <span className="font-mono font-semibold">#{c.invoiceNumber}</span> (
+                  {c.source === 'ims_receipt'
+                    ? 'IMS Receipt'
+                    : c.source === 'legacy_settings'
+                      ? 'Previously Imported'
+                      : 'Invoice History'}
+                  {c.importedAt ? `, ${c.importedAt.slice(0, 10)}` : ''})
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => {
+                  const nextKeys = Array.from(
+                    new Set([
+                      ...confirmedDuplicateKeys,
+                      ...pendingDuplicateConflicts.map((c) => c.key),
+                    ])
+                  );
+                  setConfirmedDuplicateKeys(nextKeys);
+                  handleImportConfirmed(nextKeys);
+                }}
+                className="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
+              >
+                Confirm Re-import of Already Imported Invoice(s)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingDuplicateConflicts([])}
+                className="px-3 py-2 rounded-lg border border-red-300 dark:border-red-700 text-xs font-semibold hover:bg-red-100 dark:hover:bg-red-900/40"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         )}
 
@@ -1262,6 +1746,16 @@ export function InvoiceProductParser({
               <RefreshCw className="h-3 w-3" />
               Set Selling Price = MRP
             </button>
+            {groups.some((g) => (g.status === 'queued' || g.status === 'failed') && !groupHasImportedItems(g)) && !parsing && (
+              <button
+                type="button"
+                onClick={handleParseAllPendingGroups}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1"
+              >
+                <Sparkles className="h-3 w-3" />
+                Parse All Pending / Failed Pages
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1353,9 +1847,9 @@ export function InvoiceProductParser({
                 </div>
               </div>
 
-              {/* Group-level actions: Rotate, Retry, Parse anyway, Add Row */}
+              {/* Group-level actions: Rotate, Retry, Parse anyway, Add Row (disabled if any item imported) */}
               <div className="flex flex-wrap items-center gap-2">
-                {group.imageBlob && (
+                {!groupHasImportedItems(group) && (group.imageBlob || group.previewUrl) && (
                   <button
                     type="button"
                     disabled={group.status === 'parsing'}
@@ -1367,7 +1861,7 @@ export function InvoiceProductParser({
                   </button>
                 )}
 
-                {group.status === 'skipped' && group.imageBlob && (
+                {!groupHasImportedItems(group) && group.status === 'skipped' && (group.imageBlob || group.documentId) && (
                   <button
                     type="button"
                     onClick={() => handleForceParseSkippedGroup(group)}
@@ -1378,7 +1872,7 @@ export function InvoiceProductParser({
                   </button>
                 )}
 
-                {group.status === 'failed' && group.imageBlob && (
+                {!groupHasImportedItems(group) && (group.status === 'failed' || (group.status === 'queued' && !parsing)) && (group.imageBlob || group.documentId) && (
                   <button
                     type="button"
                     onClick={() =>
@@ -1387,11 +1881,22 @@ export function InvoiceProductParser({
                         group.invoice.sourceType === 'pdf_page' ? 'pdf_page' : 'image'
                       )
                     }
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-white text-xs font-semibold ${
+                      group.status === 'failed'
+                        ? 'bg-red-600 hover:bg-red-700'
+                        : 'bg-indigo-700 hover:bg-indigo-800'
+                    }`}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Retry Page
+                    {group.status === 'failed' ? 'Retry Page' : 'Parse Page'}
                   </button>
+                )}
+
+                {groupHasImportedItems(group) && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Has Imported Items (Re-parse / Merge Locked)
+                  </span>
                 )}
 
                 {group.status === 'ready' && (
@@ -1411,7 +1916,9 @@ export function InvoiceProductParser({
             <div className="px-4 pt-3 space-y-2">
               {group.status === 'queued' && (
                 <p className="text-xs text-slate-500 dark:text-slate-400 pb-3">
-                  Queued for extraction...
+                  {parsing
+                    ? 'Queued for extraction...'
+                    : 'Pending extraction (saved page image ready - click Parse Page to extract).'}
                 </p>
               )}
 
@@ -1459,7 +1966,28 @@ export function InvoiceProductParser({
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      const gIdx = groups.findIndex((x) => x.groupId === group.groupId);
+                      const prevGroup = gIdx > 0 ? groups[gIdx - 1] : undefined;
+                      if (prevGroup?.documentId && group.documentId) {
+                        try {
+                          const mRes = await fetch('/api/admin/invoices/merge', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              primaryDocumentId: prevGroup.documentId,
+                              targetDocumentId: group.documentId,
+                            }),
+                          });
+                          if (!mRes.ok) {
+                            const errBody = await mRes.json().catch(() => ({}));
+                            setErrorMsg(errBody?.error || 'Could not merge invoice pages.');
+                            return;
+                          }
+                        } catch {
+                          // Fall back to local state merge if offline
+                        }
+                      }
                       setGroups((prev) => mergeInvoiceGroupIntoPrevious(prev, group.groupId));
                       showToast(`Merged Page ${group.pageNumber} into previous invoice.`, {
                         type: 'info',
@@ -2035,7 +2563,7 @@ export function InvoiceProductParser({
                 importing ||
                 (summary.selectedCreate.length === 0 && summary.selectedRestock.length === 0)
               }
-              onClick={handleImportConfirmed}
+              onClick={() => handleImportConfirmed()}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-sm shadow-sm transition"
             >
               {importing ? (

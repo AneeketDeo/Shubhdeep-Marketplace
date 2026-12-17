@@ -9,7 +9,9 @@
     "lint": "eslint app components lib",
     "test": "vitest run",
     "test:report": "node scripts/update-test-excel.mjs",
-    "security:audit": "node scripts/security-audit.mjs"
+    "security:audit": "node scripts/security-audit.mjs",
+    "sync:pdf-worker": "node scripts/sync-pdf-worker.mjs",
+    "postinstall": "node scripts/sync-pdf-worker.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
@@ -29,6 +31,7 @@
     "zustand": "^4.5.5"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/node": "^20.14.12",
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^18.3.3",

@@ -15,6 +15,14 @@ import {
   getInvoiceUploadLimits,
   validateUploadedPageImage,
 } from '@/lib/utils/invoiceUploadLimits';
+import {
+  assertDocumentMutableForModification,
+  isInvoiceTrackingConfigured,
+  loadStoredPageImageBuffer,
+  normalizeInvoiceKey,
+  recordPageParseResult,
+  storeUploadedInvoicePageImage,
+} from '@/lib/actions/invoiceTracking';
 
 export const maxDuration = 60;
 
@@ -26,12 +34,6 @@ export type PastInvoiceRecord = {
   importedAt?: string;
 };
 
-function normalizeInvoiceLookupKey(supplier: string, invoiceNo: string): string {
-  const s = supplier.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const n = invoiceNo.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return n ? `${s}::${n}` : '';
-}
-
 async function fetchPastImportedInvoices(): Promise<PastInvoiceRecord[]> {
   try {
     if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -39,19 +41,55 @@ async function fetchPastImportedInvoices(): Promise<PastInvoiceRecord[]> {
     }
     const adminSupabase = createAdminClient();
     const results: PastInvoiceRecord[] = [];
+    const seenKeys = new Set<string>();
 
-    const [settingsRes, receiptsRes] = await Promise.all([
-      adminSupabase
-        .from('settings')
-        .select('value')
-        .eq('key', 'imported_invoice_fingerprints')
-        .maybeSingle(),
-      adminSupabase
-        .from('purchase_receipts')
-        .select('supplier_doc_no, received_date, suppliers(name)')
-        .not('supplier_doc_no', 'is', null)
-        .limit(300),
+    const [docsSettled, settingsSettled, receiptsSettled] = await Promise.allSettled([
+      Promise.resolve().then(() =>
+        adminSupabase
+          .from('invoice_documents')
+          .select('supplier_name, invoice_number, last_imported_at')
+          .in('status', ['imported', 'partially_imported'])
+          .is('merged_into_document_id', null)
+          .neq('invoice_number_key', '')
+          .limit(400)
+      ),
+      // Keep reading legacy settings fingerprints until admin verifies migration
+      Promise.resolve().then(() =>
+        adminSupabase
+          .from('settings')
+          .select('value')
+          .eq('key', 'imported_invoice_fingerprints')
+          .maybeSingle()
+      ),
+      Promise.resolve().then(() =>
+        adminSupabase
+          .from('purchase_receipts')
+          .select('supplier_doc_no, received_date, suppliers(name)')
+          .not('supplier_doc_no', 'is', null)
+          .limit(300)
+      ),
     ]);
+    const docsRes = docsSettled.status === 'fulfilled' ? docsSettled.value : null;
+    const settingsRes = settingsSettled.status === 'fulfilled' ? settingsSettled.value : null;
+    const receiptsRes = receiptsSettled.status === 'fulfilled' ? receiptsSettled.value : null;
+
+    if (Array.isArray(docsRes?.data)) {
+      for (const doc of docsRes.data as any[]) {
+        const supplierName = String(doc?.supplier_name || '').trim();
+        const invoiceNumber = String(doc?.invoice_number || '').trim();
+        const key = normalizeInvoiceKey(supplierName, invoiceNumber);
+        if (key && !seenKeys.has(key)) {
+          seenKeys.add(key);
+          results.push({
+            key,
+            supplierName,
+            invoiceNumber,
+            source: 'marketplace',
+            importedAt: doc?.last_imported_at ? String(doc.last_imported_at) : undefined,
+          });
+        }
+      }
+    }
 
     const storedList = settingsRes?.data?.value;
     if (Array.isArray(storedList)) {
@@ -59,8 +97,9 @@ async function fetchPastImportedInvoices(): Promise<PastInvoiceRecord[]> {
         if (entry && typeof entry === 'object' && entry.invoiceNumber) {
           const supplierName = String(entry.supplierName || '').trim();
           const invoiceNumber = String(entry.invoiceNumber || '').trim();
-          const key = normalizeInvoiceLookupKey(supplierName, invoiceNumber);
-          if (key) {
+          const key = normalizeInvoiceKey(supplierName, invoiceNumber);
+          if (key && !seenKeys.has(key)) {
+            seenKeys.add(key);
             results.push({
               key,
               supplierName,
@@ -78,8 +117,9 @@ async function fetchPastImportedInvoices(): Promise<PastInvoiceRecord[]> {
         const invoiceNumber = String(rec?.supplier_doc_no || '').trim();
         const supplierObj = Array.isArray(rec?.suppliers) ? rec.suppliers[0] : rec?.suppliers;
         const supplierName = String(supplierObj?.name || '').trim();
-        const key = normalizeInvoiceLookupKey(supplierName, invoiceNumber);
-        if (key) {
+        const key = normalizeInvoiceKey(supplierName, invoiceNumber);
+        if (key && !seenKeys.has(key)) {
+          seenKeys.add(key);
           results.push({
             key,
             supplierName,
@@ -159,10 +199,34 @@ export async function POST(req: NextRequest) {
     let sourceType: InvoiceSourceType = 'image';
     let sourceFileName = '';
     let pageNumber: number | undefined;
+    let uploadId = '';
+    let documentId = '';
+    let rotationDeg: number | undefined;
+    let storedImagePath: string | undefined;
     let categories: SimpleCategory[] = [];
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
+      uploadId = String(formData.get('uploadId') || '').trim();
+      documentId = String(formData.get('documentId') || '').trim();
+      const rawRot = formData.get('rotationDeg');
+      if (rawRot !== null && rawRot !== '') {
+        const parsedRot = Number(rawRot);
+        if (Number.isFinite(parsedRot)) {
+          rotationDeg = ((Math.round(parsedRot) % 360) + 360) % 360;
+        }
+      }
+
+      if (documentId && isInvoiceTrackingConfigured()) {
+        const guard = await assertDocumentMutableForModification(documentId);
+        if (!guard.mutable) {
+          return NextResponse.json(
+            { ok: false, error: guard.error || 'Blocked: document already has imported items.' },
+            { status: 409 }
+          );
+        }
+      }
+
       const rawFile = formData.get('invoiceFile') ?? formData.get('file');
       if (rawFile instanceof Blob && rawFile.size > 0) {
         const arrBuf = await rawFile.arrayBuffer();
@@ -188,12 +252,13 @@ export async function POST(req: NextRequest) {
           sourceFileName = rawFile.name;
         }
       }
+
       rawText = String(formData.get('rawText') || formData.get('text') || '').trim();
       preferredProvider = String(formData.get('provider') || 'auto').toLowerCase();
       const rawSourceType = String(formData.get('sourceType') || '').trim().toLowerCase();
       if (rawSourceType === 'pdf_page' || rawSourceType === 'image' || rawSourceType === 'text') {
         sourceType = rawSourceType;
-      } else if (!fileBuffer && rawText) {
+      } else if (!fileBuffer && rawText && !documentId) {
         sourceType = 'text';
       }
       const rawSourceName = String(formData.get('sourceFileName') || '').trim();
@@ -201,6 +266,49 @@ export async function POST(req: NextRequest) {
       const rawPage = Number(formData.get('pageNumber'));
       if (Number.isFinite(rawPage) && rawPage >= 1) {
         pageNumber = Math.floor(rawPage);
+      }
+
+      // If no file bytes were sent (e.g. retrying an interrupted pending/failed page from History),
+      // load the persisted page image directly from private storage bucket.
+      if (!fileBuffer && documentId && isInvoiceTrackingConfigured()) {
+        try {
+          const loaded = await loadStoredPageImageBuffer(documentId);
+          const validation = validateUploadedPageImage(
+            loaded.buffer,
+            loaded.mimeType,
+            limits.maxPageImageBytes
+          );
+          if (validation.valid) {
+            fileBuffer = loaded.buffer;
+            fileMimeType = validation.normalizedMime;
+            pageNumber = pageNumber ?? loaded.pageNumber;
+            uploadId = uploadId || loaded.uploadId;
+            storedImagePath = loaded.path;
+            sourceType = rawSourceType === 'image' ? 'image' : 'pdf_page';
+          }
+        } catch {
+          // Handled below if rawText is also empty
+        }
+      } else if (
+        fileBuffer &&
+        uploadId &&
+        pageNumber !== undefined &&
+        isInvoiceTrackingConfigured()
+      ) {
+        // Persist/overwrite page image before AI call so it survives parse_failed or tab closure
+        try {
+          const savedImg = await storeUploadedInvoicePageImage({
+            uploadId,
+            documentId: documentId || undefined,
+            pageNumber,
+            imageBuffer: fileBuffer,
+            mimeType: fileMimeType,
+            rotationDeg,
+          });
+          storedImagePath = savedImg.path;
+        } catch {
+          // Keep parsing resilient if migration not yet applied
+        }
       }
 
       const rawCategories = String(formData.get('categories') || '').trim();
@@ -218,6 +326,8 @@ export async function POST(req: NextRequest) {
       const body = await req.json();
       rawText = String(body?.rawText || body?.text || '').trim();
       preferredProvider = String(body?.provider || 'auto').toLowerCase();
+      documentId = String(body?.documentId || '').trim();
+      uploadId = String(body?.uploadId || '').trim();
       sourceType = 'text';
       if (Array.isArray(body?.categories)) {
         categories = body.categories;
@@ -255,13 +365,40 @@ export async function POST(req: NextRequest) {
       isbn: p.isbn,
     }));
 
+    const persistSuccess = async (result: any) => {
+      if (!documentId || !isInvoiceTrackingConfigured()) return result;
+      try {
+        const isSkipped = Boolean(result.invoice?.isNonInvoice && (!result.items || result.items.length === 0));
+        const persisted = await recordPageParseResult({
+          documentId,
+          status: isSkipped ? 'skipped' : 'parsed',
+          invoice: result.invoice,
+          items: result.items || [],
+          providerUsed: result.providerUsed,
+          modelUsed: result.modelUsed,
+          rotationDeg,
+          pageImagePath: storedImagePath,
+        });
+        return {
+          ...result,
+          items: persisted.itemsWithDbIds,
+          documentId,
+          uploadId: uploadId || undefined,
+          pageImagePath: storedImagePath,
+        };
+      } catch {
+        return result;
+      }
+    };
+
     // If only text is pasted and no AI provider is configured, parse deterministically locally
     if (!geminiConfigured && !groqConfigured) {
       if (!fileBuffer && rawText.length >= 4) {
         const localResult = parseInvoiceTextLocally(rawText, resolvedCategories, existingCatalog);
+        const enriched = await persistSuccess(localResult);
         return NextResponse.json({
           ok: true,
-          ...localResult,
+          ...enriched,
           fallbackNotice:
             'Cloud Vision AI keys are not configured, so pasted text was parsed using local smart rules.',
         });
@@ -283,7 +420,6 @@ export async function POST(req: NextRequest) {
       (preferredProvider === 'auto' && geminiConfigured);
 
     if (preferGeminiFirst && geminiConfigured && Date.now() < requestDeadlineMs - 1500) {
-      // Reserve at least 18s for Groq Vision fallback if both keys are configured
       const geminiDeadlineMs = groqConfigured
         ? Math.min(requestDeadlineMs, startedAt + 34_000)
         : requestDeadlineMs;
@@ -300,6 +436,7 @@ export async function POST(req: NextRequest) {
           pageNumber,
           deadlineMs: geminiDeadlineMs,
         });
+        const enriched = await persistSuccess(result);
         await logAppEvent({
           level: 'info',
           category: 'admin',
@@ -316,9 +453,10 @@ export async function POST(req: NextRequest) {
             invoiceType: result.invoice.invoiceType,
             sourceType,
             pageNumber,
+            documentId: documentId || undefined,
           },
         });
-        return NextResponse.json({ ok: true, ...result });
+        return NextResponse.json({ ok: true, ...enriched });
       } catch (err: any) {
         providerErrors.push(err?.message || 'Gemini invoice extraction failed');
       }
@@ -338,6 +476,7 @@ export async function POST(req: NextRequest) {
           pageNumber,
           deadlineMs: requestDeadlineMs,
         });
+        const enriched = await persistSuccess(result);
         await logAppEvent({
           level: 'info',
           category: 'admin',
@@ -353,9 +492,10 @@ export async function POST(req: NextRequest) {
             itemCount: result.items.length,
             sourceType,
             pageNumber,
+            documentId: documentId || undefined,
           },
         });
-        return NextResponse.json({ ok: true, ...result });
+        return NextResponse.json({ ok: true, ...enriched });
       } catch (err: any) {
         providerErrors.push(err?.message || 'Groq invoice extraction failed');
       }
@@ -375,7 +515,8 @@ export async function POST(req: NextRequest) {
           pageNumber,
           deadlineMs: requestDeadlineMs,
         });
-        return NextResponse.json({ ok: true, ...result });
+        const enriched = await persistSuccess(result);
+        return NextResponse.json({ ok: true, ...enriched });
       } catch (err: any) {
         providerErrors.push(err?.message || 'Gemini invoice extraction failed');
       }
@@ -384,29 +525,50 @@ export async function POST(req: NextRequest) {
     // Last resort for raw text input
     if (!fileBuffer && rawText.length >= 4) {
       const localResult = parseInvoiceTextLocally(rawText, resolvedCategories, existingCatalog);
+      const enriched = await persistSuccess(localResult);
       return NextResponse.json({
         ok: true,
-        ...localResult,
+        ...enriched,
         fallbackNotice:
           'Cloud Vision request failed, so pasted invoice lines were extracted using local parser.',
       });
+    }
+
+    const combinedErr = providerErrors.join(' | ') || 'Could not extract line items from this invoice.';
+    if (documentId && isInvoiceTrackingConfigured()) {
+      try {
+        await recordPageParseResult({
+          documentId,
+          status: 'parse_failed',
+          errorMessage: combinedErr,
+          rotationDeg,
+          pageImagePath: storedImagePath,
+        });
+      } catch {
+        // Non-fatal logging fallback
+      }
     }
 
     await logAppEvent({
       level: 'error',
       category: 'admin',
       event: 'invoice_extract.failed',
-      message: providerErrors.join(' | ') || 'Invoice extraction failed',
+      message: combinedErr,
       requestId,
       userId: user.id,
       actorEmail: user.email,
       durationMs: Date.now() - startedAt,
+      metadata: {
+        documentId: documentId || undefined,
+        pageNumber,
+        sourceType,
+      },
     });
 
     return NextResponse.json(
       {
         ok: false,
-        error: providerErrors.join(' | ') || 'Could not extract line items from this invoice.',
+        error: combinedErr,
       },
       { status: 502 }
     );

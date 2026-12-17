@@ -71,7 +71,11 @@ export type ParsedInvoiceItem = ProductCatalogMetadata & {
   pageNumber?: number;
   invoiceNumber?: string;
   invoiceGroupId?: string;
+  dbItemId?: string;
+  documentId?: string;
+  uploadId?: string;
   imported?: boolean;
+  importedProductId?: string | null;
   importError?: string;
 };
 

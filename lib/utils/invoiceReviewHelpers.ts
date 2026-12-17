@@ -24,6 +24,10 @@ export type PastInvoiceSummary = {
 
 export type InvoiceGroup = {
   groupId: string;
+  uploadId?: string;
+  documentId?: string;
+  documentStatus?: string;
+  hasImportedItems?: boolean;
   sourceFileName: string;
   pageNumber: number;
   totalPages: number;
@@ -38,6 +42,18 @@ export type InvoiceGroup = {
   invoice: InvoiceHeaderMetadata;
   items: ParsedInvoiceItem[];
 };
+
+/**
+ * Returns true if any line item in this invoice group has already been imported/restocked
+ * (re-parsing, rotating, or merging is strictly blocked once any item is imported).
+ */
+export function groupHasImportedItems(group: InvoiceGroup): boolean {
+  if (group.hasImportedItems) return true;
+  if (group.documentStatus === 'imported' || group.documentStatus === 'partially_imported') {
+    return group.items.some((it) => it.imported) || group.documentStatus === 'imported';
+  }
+  return group.items.some((it) => Boolean(it.imported));
+}
 
 export type RepeatedInvoiceWarning = {
   kind: 'within_upload' | 'past_import';
@@ -148,6 +164,7 @@ export function detectContinuationPages(
     const prev = groups[i - 1];
     const curr = groups[i];
     if (prev.status !== 'ready' || curr.status !== 'ready') continue;
+    if (groupHasImportedItems(prev) || groupHasImportedItems(curr)) continue;
     if (curr.items.length === 0) continue;
 
     const prevInv = String(prev.invoice?.invoiceNumber || '').trim().toLowerCase();
@@ -184,11 +201,16 @@ export function mergeInvoiceGroupIntoPrevious(
 
   const prev = groups[idx - 1];
   const curr = groups[idx];
+  if (groupHasImportedItems(prev) || groupHasImportedItems(curr)) {
+    return groups;
+  }
 
   const mergedItems = [
     ...prev.items,
     ...curr.items.map((item) => ({
       ...item,
+      documentId: prev.documentId || item.documentId,
+      uploadId: prev.uploadId || item.uploadId,
       invoiceGroupId: prev.groupId,
       invoiceNumber: prev.invoice.invoiceNumber || item.invoiceNumber,
     })),
@@ -327,21 +349,23 @@ export function applyPartialImportOutcome(
   outcome: {
     succeededRowIds: string[];
     failedItems: Array<{ rowId: string; title: string; error: string }>;
+    createdProductIds?: Record<string, string>;
   }
 ): InvoiceGroup[] {
   const succeededSet = new Set(outcome.succeededRowIds || []);
   const failedMap = new Map(
     (outcome.failedItems || []).map((f) => [f.rowId, f.error])
   );
+  const prodMap = outcome.createdProductIds || {};
 
-  return groups.map((g) => ({
-    ...g,
-    items: g.items.map((item) => {
+  return groups.map((g) => {
+    const nextItems = g.items.map((item) => {
       if (succeededSet.has(item.tempId)) {
         return {
           ...item,
           imported: true,
           selected: false,
+          importedProductId: prodMap[item.tempId] || item.importedProductId || item.matchedProductId || null,
           importError: undefined,
         };
       }
@@ -354,6 +378,13 @@ export function applyPartialImportOutcome(
         };
       }
       return item;
-    }),
-  }));
+    });
+
+    const anyImported = nextItems.some((it) => it.imported);
+    return {
+      ...g,
+      hasImportedItems: g.hasImportedItems || anyImported,
+      items: nextItems,
+    };
+  });
 }

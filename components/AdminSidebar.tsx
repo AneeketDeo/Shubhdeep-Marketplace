@@ -10,6 +10,7 @@ import {
   Settings,
   FolderTree,
   ScrollText,
+  ReceiptText,
   Menu,
   X,
 } from 'lucide-react';
@@ -35,6 +36,7 @@ export function AdminSidebar() {
   const navItems = [
     { href: '/admin/products', label: 'Products', icon: Package },
     { href: '/admin/categories', label: 'Categories', icon: FolderTree },
+    { href: '/admin/invoice/history', label: 'Invoice History', icon: ReceiptText },
     { href: '/admin/orders', label: 'Orders', icon: ShoppingBag },
     { href: '/admin/logs', label: 'Logs', icon: ScrollText },
     { href: '/admin/settings', label: 'Settings', icon: Settings },

@@ -4,6 +4,10 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { assertAdmin } from '@/lib/actions/auth';
 import {
+  DuplicateInvoiceConflict,
+  findAlreadyImportedInvoiceConflicts,
+} from '@/lib/actions/invoiceTracking';
+import {
   ProductVariantOptions,
   sanitizeVariantOptions,
 } from '@/lib/utils/variants';
@@ -545,10 +549,14 @@ export async function deleteCategory(
 
 export type InvoiceCreateItemInput = ProductInput & {
   clientRowId?: string;
+  documentId?: string;
+  dbItemId?: string;
 };
 
 export type InvoiceRestockInput = {
   clientRowId?: string;
+  documentId?: string;
+  dbItemId?: string;
   productId: string;
   title?: string;
   addStock: number;
@@ -557,6 +565,7 @@ export type InvoiceRestockInput = {
 };
 
 export type InvoiceImportRecordInput = {
+  documentId?: string;
   supplierName: string;
   invoiceNumber: string;
   pageNumber?: number;
@@ -631,19 +640,25 @@ export async function importInvoiceProducts(params: {
   createItems: InvoiceCreateItemInput[];
   restockItems: InvoiceRestockInput[];
   invoiceRecords?: InvoiceImportRecordInput[];
+  confirmedDuplicateKeys?: string[];
 }): Promise<{
   success: boolean;
   partialSuccess?: boolean;
+  requiresDuplicateConfirmation?: boolean;
+  duplicateInvoiceConflicts?: DuplicateInvoiceConflict[];
   created: number;
   restocked: number;
   failed: number;
   succeededRowIds: string[];
+  alreadyImportedRowIds: string[];
+  createdProductIds?: Record<string, string>;
   failedItems: InvoiceFailedItem[];
   duplicateErrors: string[];
   error?: string;
 }> {
+  let adminUser: { id?: string; email?: string | null } = {};
   try {
-    await assertAdmin();
+    adminUser = (await assertAdmin()) || {};
   } catch (err: any) {
     const failedItems: InvoiceFailedItem[] = [
       ...(params.createItems || []).map((c, idx) => ({
@@ -663,6 +678,7 @@ export async function importInvoiceProducts(params: {
       restocked: 0,
       failed: failedItems.length,
       succeededRowIds: [],
+      alreadyImportedRowIds: [],
       failedItems,
       duplicateErrors: [],
       error: err.message || 'Unauthorized',
@@ -670,13 +686,93 @@ export async function importInvoiceProducts(params: {
   }
 
   const adminSupabase = createAdminClient();
+  const actorUserId =
+    adminUser?.id &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(adminUser.id)
+      ? adminUser.id
+      : null;
+  const actorEmail = adminUser?.email || null;
+
+  // Server-side guard (Req #3): re-importing a previously imported invoice requires explicit confirmation
+  if (Array.isArray(params.invoiceRecords) && params.invoiceRecords.length > 0) {
+    try {
+      const conflicts = await findAlreadyImportedInvoiceConflicts(
+        params.invoiceRecords.map((rec) => ({
+          documentId: rec.documentId,
+          supplierName: rec.supplierName,
+          invoiceNumber: rec.invoiceNumber,
+        })),
+        adminSupabase
+      );
+      const confirmedSet = new Set(
+        (params.confirmedDuplicateKeys || []).map((k) => String(k).trim().toLowerCase())
+      );
+      const unconfirmed = conflicts.filter(
+        (c) => !confirmedSet.has(c.key.toLowerCase())
+      );
+
+      if (unconfirmed.length > 0) {
+        return {
+          success: false,
+          requiresDuplicateConfirmation: true,
+          duplicateInvoiceConflicts: unconfirmed,
+          created: 0,
+          restocked: 0,
+          failed: 0,
+          succeededRowIds: [],
+          alreadyImportedRowIds: [],
+          failedItems: [],
+          duplicateErrors: unconfirmed.map(
+            (c) => `Invoice #${c.invoiceNumber}${c.supplierName ? ` (${c.supplierName})` : ''} was already imported previously.`
+          ),
+          error:
+            unconfirmed.length === 1
+              ? `Duplicate invoice confirmation required: ${unconfirmed[0].supplierName || 'Supplier'} Inv #${unconfirmed[0].invoiceNumber} was already imported.`
+              : `Duplicate invoice confirmation required for ${unconfirmed.length} previously imported invoice(s).`,
+        };
+      }
+    } catch {
+      // Non-fatal if invoice_documents table isn't migrated yet
+    }
+  }
+
   let created = 0;
   let restocked = 0;
   let failed = 0;
   const succeededRowIds: string[] = [];
+  const alreadyImportedRowIds: string[] = [];
+  const createdProductIds: Record<string, string> = {};
   const failedItems: InvoiceFailedItem[] = [];
   const duplicateErrors: string[] = [];
   let fatalError: string | undefined;
+
+  const markAtomicValidationFailure = async (
+    documentId: string | undefined,
+    clientRowId: string,
+    dbItemId: string | undefined,
+    errMsg: string
+  ) => {
+    if (!documentId) return;
+    try {
+      const q = adminSupabase
+        .from('invoice_document_items')
+        .update({
+          import_status: 'failed',
+          import_error: errMsg,
+          updated_at: new Date().toISOString(),
+        });
+      await (dbItemId
+        ? q.eq('id', dbItemId)
+        : q.eq('document_id', documentId).eq('client_row_id', clientRowId));
+      await adminSupabase.rpc('recompute_invoice_document_status', {
+        p_document_id: documentId,
+        p_actor_user_id: actorUserId,
+        p_actor_email: actorEmail,
+      });
+    } catch {
+      // Best-effort status sync
+    }
+  };
 
   if (Array.isArray(params.createItems) && params.createItems.length > 0) {
     const existingCatalog = await fetchExistingCatalogIdentities(adminSupabase);
@@ -690,9 +786,11 @@ export async function importInvoiceProducts(params: {
       existingCatalog.map((item) => normalizeIdentifierKey(item.isbn)).filter(Boolean)
     );
 
-    const acceptedEntries: Array<{ input: InvoiceCreateItemInput; rowId: string }> = [];
+    const atomicCreateEntries: Array<{ input: InvoiceCreateItemInput; rowId: string }> = [];
+    const legacyCreateEntries: Array<{ input: InvoiceCreateItemInput; rowId: string }> = [];
 
-    params.createItems.forEach((p, idx) => {
+    for (let idx = 0; idx < params.createItems.length; idx++) {
+      const p = params.createItems[idx];
       const rowId = p.clientRowId || `create-${idx}`;
       const titleKey = normalizeTitleKey(p.title || '');
       const skuKey = normalizeIdentifierKey(p.sku);
@@ -703,28 +801,111 @@ export async function importInvoiceProducts(params: {
         duplicateErrors.push(msg);
         failedItems.push({ rowId, title: p.title, error: msg });
         failed += 1;
-        return;
+        await markAtomicValidationFailure(p.documentId, rowId, p.dbItemId, msg);
+        continue;
       }
       if (skuKey && seenSkuKeys.has(skuKey)) {
         const msg = `Duplicate SKU "${p.sku}" already assigned`;
         duplicateErrors.push(msg);
         failedItems.push({ rowId, title: p.title, error: msg });
         failed += 1;
-        return;
+        await markAtomicValidationFailure(p.documentId, rowId, p.dbItemId, msg);
+        continue;
       }
       if (isbnKey && seenIsbnKeys.has(isbnKey)) {
         const msg = `Duplicate ISBN "${p.isbn}" already assigned`;
         duplicateErrors.push(msg);
         failedItems.push({ rowId, title: p.title, error: msg });
         failed += 1;
-        return;
+        await markAtomicValidationFailure(p.documentId, rowId, p.dbItemId, msg);
+        continue;
       }
 
       if (titleKey) seenTitleKeys.add(titleKey);
       if (skuKey) seenSkuKeys.add(skuKey);
       if (isbnKey) seenIsbnKeys.add(isbnKey);
-      acceptedEntries.push({ input: p, rowId });
-    });
+
+      if (p.documentId) {
+        atomicCreateEntries.push({ input: p, rowId });
+      } else {
+        legacyCreateEntries.push({ input: p, rowId });
+      }
+    }
+
+    // Tracked atomic Postgres RPC creates (single DB transaction per item)
+    if (atomicCreateEntries.length > 0) {
+      const variantEntries: Array<{ id: string; variants: ProductVariantOptions | null }> = [];
+      const metaEntries: Array<{ id: string; meta: ProductCatalogMetadata | null }> = [];
+
+      for (const entry of atomicCreateEntries) {
+        const p = entry.input;
+        const sanitizedVariants = sanitizeVariantOptions(p.variants);
+        const { data: rpcData, error: rpcErr } = await adminSupabase.rpc(
+          'import_invoice_document_item_atomic',
+          {
+            p_document_id: p.documentId,
+            p_client_row_id: entry.rowId,
+            p_item_id: p.dbItemId || null,
+            p_mode: 'create',
+            p_title: p.title.trim(),
+            p_description: p.description || '',
+            p_price: p.price,
+            p_mrp: p.mrp ?? null,
+            p_stock: Math.max(0, Math.round(Number(p.stock) || 0)),
+            p_category_id: p.category_id || null,
+            p_images: p.images || [],
+            p_variants: sanitizedVariants || null,
+            p_target_product_id: null,
+            p_update_mrp: false,
+            p_actor_user_id: actorUserId,
+            p_actor_email: actorEmail,
+          }
+        );
+
+        if (rpcErr) {
+          failed += 1;
+          fatalError = fatalError || rpcErr.message;
+          failedItems.push({ rowId: entry.rowId, title: p.title, error: rpcErr.message });
+          continue;
+        }
+
+        const outcome = (rpcData || {}) as {
+          ok?: boolean;
+          already_imported?: boolean;
+          product_id?: string;
+          error?: string;
+        };
+
+        if (outcome.already_imported) {
+          alreadyImportedRowIds.push(entry.rowId);
+          succeededRowIds.push(entry.rowId);
+          if (outcome.product_id) createdProductIds[entry.rowId] = outcome.product_id;
+          continue;
+        }
+
+        if (outcome.ok && outcome.product_id) {
+          created += 1;
+          succeededRowIds.push(entry.rowId);
+          createdProductIds[entry.rowId] = outcome.product_id;
+          variantEntries.push({ id: outcome.product_id, variants: p.variants ?? null });
+          metaEntries.push({ id: outcome.product_id, meta: sanitizeCatalogMetadata(p) });
+        } else {
+          const msg = outcome.error || 'Failed to insert product atomically';
+          failed += 1;
+          fatalError = fatalError || msg;
+          failedItems.push({ rowId: entry.rowId, title: p.title, error: msg });
+        }
+      }
+
+      if (variantEntries.length > 0 || metaEntries.length > 0) {
+        await Promise.all([
+          variantEntries.length > 0 ? saveBulkProductVariants(variantEntries) : Promise.resolve(),
+          metaEntries.length > 0 ? saveBulkCatalogMetadata(metaEntries) : Promise.resolve(),
+        ]);
+      }
+    }
+
+    const acceptedEntries = legacyCreateEntries;
 
     if (acceptedEntries.length > 0) {
       const toRowPayload = (p: InvoiceCreateItemInput) => {
@@ -830,71 +1011,134 @@ export async function importInvoiceProducts(params: {
   }
 
   if (Array.isArray(params.restockItems) && params.restockItems.length > 0) {
-    const targetIds = Array.from(
-      new Set(params.restockItems.map((r) => r.productId).filter(Boolean))
-    );
-    const { data: existingRows, error: fetchErr } = await adminSupabase
-      .from('products')
-      .select('id, title, stock, price, mrp')
-      .in('id', targetIds);
+    const atomicRestocks = params.restockItems.filter((r) => Boolean(r.documentId));
+    const legacyRestocks = params.restockItems.filter((r) => !r.documentId);
 
-    if (fetchErr) {
-      failed += params.restockItems.length;
-      fatalError = fatalError || fetchErr.message;
-      for (const item of params.restockItems) {
-        failedItems.push({
-          rowId: item.clientRowId || item.productId,
-          title: item.title || item.productId,
-          error: fetchErr.message,
-        });
+    for (const item of atomicRestocks) {
+      const rowId = item.clientRowId || item.productId;
+      const addQty = Math.max(0, Math.round(Number(item.addStock) || 0));
+      const { data: rpcData, error: rpcErr } = await adminSupabase.rpc(
+        'import_invoice_document_item_atomic',
+        {
+          p_document_id: item.documentId,
+          p_client_row_id: rowId,
+          p_item_id: item.dbItemId || null,
+          p_mode: 'restock',
+          p_title: item.title || '',
+          p_description: '',
+          p_price: typeof item.price === 'number' && Number.isFinite(item.price) && item.price > 0 ? item.price : null,
+          p_mrp: item.mrp ?? null,
+          p_stock: addQty,
+          p_category_id: null,
+          p_images: [],
+          p_variants: null,
+          p_target_product_id: item.productId || null,
+          p_update_mrp: item.mrp !== undefined,
+          p_actor_user_id: actorUserId,
+          p_actor_email: actorEmail,
+        }
+      );
+
+      if (rpcErr) {
+        failed += 1;
+        fatalError = fatalError || rpcErr.message;
+        failedItems.push({ rowId, title: item.title || item.productId, error: rpcErr.message });
+        continue;
       }
-    } else {
-      const existingMap = new Map<
-        string,
-        { id: string; title?: string; stock: number; price: number; mrp?: number | null }
-      >((existingRows || []).map((row: any) => [row.id, { ...row }]));
 
-      for (const item of params.restockItems) {
-        const rowId = item.clientRowId || item.productId;
-        const current = existingMap.get(item.productId);
-        if (!current) {
-          failed += 1;
+      const outcome = (rpcData || {}) as {
+        ok?: boolean;
+        already_imported?: boolean;
+        product_id?: string;
+        error?: string;
+      };
+
+      if (outcome.already_imported) {
+        alreadyImportedRowIds.push(rowId);
+        succeededRowIds.push(rowId);
+        if (outcome.product_id) createdProductIds[rowId] = outcome.product_id;
+        continue;
+      }
+
+      if (outcome.ok) {
+        restocked += 1;
+        succeededRowIds.push(rowId);
+        if (outcome.product_id) createdProductIds[rowId] = outcome.product_id;
+      } else {
+        const msg = outcome.error || 'Failed to restock item atomically';
+        failed += 1;
+        fatalError = fatalError || msg;
+        failedItems.push({ rowId, title: item.title || item.productId, error: msg });
+      }
+    }
+
+    if (legacyRestocks.length > 0) {
+      const targetIds = Array.from(
+        new Set(legacyRestocks.map((r) => r.productId).filter(Boolean))
+      );
+      const { data: existingRows, error: fetchErr } = await adminSupabase
+        .from('products')
+        .select('id, title, stock, price, mrp')
+        .in('id', targetIds);
+
+      if (fetchErr) {
+        failed += legacyRestocks.length;
+        fatalError = fatalError || fetchErr.message;
+        for (const item of legacyRestocks) {
           failedItems.push({
-            rowId,
+            rowId: item.clientRowId || item.productId,
             title: item.title || item.productId,
-            error: 'Matching catalog product not found',
+            error: fetchErr.message,
           });
-          continue;
         }
-        const addQty = Math.max(0, Math.round(Number(item.addStock) || 0));
-        const nextStock = Math.max(0, Number(current.stock || 0) + addQty);
-        const updatePayload: Record<string, unknown> = { stock: nextStock };
+      } else {
+        const existingMap = new Map<
+          string,
+          { id: string; title?: string; stock: number; price: number; mrp?: number | null }
+        >((existingRows || []).map((row: any) => [row.id, { ...row }]));
 
-        if (typeof item.price === 'number' && Number.isFinite(item.price) && item.price > 0) {
-          updatePayload.price = item.price;
-        }
-        if (item.mrp !== undefined) {
-          updatePayload.mrp = item.mrp;
-        }
+        for (const item of legacyRestocks) {
+          const rowId = item.clientRowId || item.productId;
+          const current = existingMap.get(item.productId);
+          if (!current) {
+            failed += 1;
+            failedItems.push({
+              rowId,
+              title: item.title || item.productId,
+              error: 'Matching catalog product not found',
+            });
+            continue;
+          }
+          const addQty = Math.max(0, Math.round(Number(item.addStock) || 0));
+          const nextStock = Math.max(0, Number(current.stock || 0) + addQty);
+          const updatePayload: Record<string, unknown> = { stock: nextStock };
 
-        const { error: updErr } = await adminSupabase
-          .from('products')
-          .update(updatePayload)
-          .eq('id', item.productId);
+          if (typeof item.price === 'number' && Number.isFinite(item.price) && item.price > 0) {
+            updatePayload.price = item.price;
+          }
+          if (item.mrp !== undefined) {
+            updatePayload.mrp = item.mrp;
+          }
 
-        if (updErr) {
-          failed += 1;
-          fatalError = fatalError || updErr.message;
-          failedItems.push({
-            rowId,
-            title: item.title || current.title || item.productId,
-            error: updErr.message,
-          });
-        } else {
-          // Accumulate stock so subsequent invoices in the same import don't overwrite prior restocks
-          current.stock = nextStock;
-          restocked += 1;
-          succeededRowIds.push(rowId);
+          const { error: updErr } = await adminSupabase
+            .from('products')
+            .update(updatePayload)
+            .eq('id', item.productId);
+
+          if (updErr) {
+            failed += 1;
+            fatalError = fatalError || updErr.message;
+            failedItems.push({
+              rowId,
+              title: item.title || current.title || item.productId,
+              error: updErr.message,
+            });
+          } else {
+            // Accumulate stock so subsequent invoices in the same import don't overwrite prior restocks
+            current.stock = nextStock;
+            restocked += 1;
+            succeededRowIds.push(rowId);
+          }
         }
       }
     }
@@ -906,14 +1150,16 @@ export async function importInvoiceProducts(params: {
 
   revalidateStoreAndAdmin();
 
-  const anySuccess = created > 0 || restocked > 0;
+  const anySuccess = created > 0 || restocked > 0 || alreadyImportedRowIds.length > 0;
   return {
-    success: anySuccess,
-    partialSuccess: anySuccess && failed > 0,
+    success: created > 0 || restocked > 0,
+    partialSuccess: (created > 0 || restocked > 0) && failed > 0,
     created,
     restocked,
     failed,
     succeededRowIds,
+    alreadyImportedRowIds,
+    createdProductIds,
     failedItems,
     duplicateErrors,
     error: anySuccess ? undefined : fatalError || duplicateErrors[0] || 'No items imported',
