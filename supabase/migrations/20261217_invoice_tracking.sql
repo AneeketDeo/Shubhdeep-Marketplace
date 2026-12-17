@@ -168,6 +168,7 @@ CREATE OR REPLACE FUNCTION public.recompute_invoice_document_status(
 RETURNS TEXT
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_doc RECORD;
@@ -249,6 +250,7 @@ CREATE OR REPLACE FUNCTION public.import_invoice_document_item_atomic(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_item RECORD;

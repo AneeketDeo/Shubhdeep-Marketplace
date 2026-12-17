@@ -1094,9 +1094,9 @@ describe('Real-DB Invoice Upload Tracking, Atomic Import, Re-Parse Guards & Rete
     const envExample = fs.readFileSync(path.join(process.cwd(), '.env.example'), 'utf8');
     expect(envExample).toContain(`INVOICE_MAX_PDF_BYTES=${20 * 1024 * 1024}`);
 
-    // PDF worker sync invariant: public/pdf.worker.min.mjs MUST match installed pdfjs-dist byte-for-byte
+    // PDF worker sync invariant: public/pdf.worker.min.mjs MUST match installed pdfjs-dist legacy worker byte-for-byte
     const installedWorker = fs.readFileSync(
-      path.join(process.cwd(), 'node_modules', 'pdfjs-dist', 'build', 'pdf.worker.min.mjs')
+      path.join(process.cwd(), 'node_modules', 'pdfjs-dist', 'legacy', 'build', 'pdf.worker.min.mjs')
     );
     const publicWorker = fs.readFileSync(path.join(process.cwd(), 'public', 'pdf.worker.min.mjs'));
     expect(Buffer.compare(installedWorker, publicWorker)).toBe(0);

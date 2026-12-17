@@ -23,7 +23,8 @@ export type RenderedPdfPage = {
 let pdfWorkerConfigured = false;
 
 async function getPdfJs() {
-  const pdfjs = await import('pdfjs-dist');
+  // Use legacy build so core-js polyfills support older mobile Safari / Android Chrome browsers
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   if (!pdfWorkerConfigured) {
     pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
     pdfWorkerConfigured = true;

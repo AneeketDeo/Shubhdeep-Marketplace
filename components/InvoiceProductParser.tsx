@@ -174,6 +174,7 @@ export function InvoiceProductParser({
   const { showToast } = useAppAuth();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const previewUrlsRef = useRef<string[]>([]);
 
@@ -1474,19 +1475,30 @@ export function InvoiceProductParser({
             <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
+                onClick={() => pdfInputRef.current?.click()}
+                className="flex-1 min-w-[155px] flex items-center justify-center gap-2 px-3.5 py-3 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-700 bg-white/80 dark:bg-slate-800/80 hover:border-indigo-500 text-xs sm:text-sm font-semibold text-indigo-900 dark:text-indigo-200 transition"
+              >
+                <FileText className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  {selectedFile && isPdfFile(selectedFile) ? selectedFile.name : 'Choose PDF (Files)'}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex-1 min-w-[180px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-700 bg-white/80 dark:bg-slate-800/80 hover:border-indigo-500 text-sm font-semibold text-indigo-900 dark:text-indigo-200 transition"
+                className="flex-1 min-w-[155px] flex items-center justify-center gap-2 px-3.5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 hover:border-indigo-500 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 transition"
               >
                 <Upload className="h-4 w-4 shrink-0" />
                 <span className="truncate">
-                  {selectedFile ? selectedFile.name : 'Choose Invoice Image or PDF'}
+                  {selectedFile && !isPdfFile(selectedFile) ? selectedFile.name : 'Choose Photo'}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => cameraInputRef.current?.click()}
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 transition"
+                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 transition"
               >
                 <Camera className="h-4 w-4" />
                 Snap Photo
@@ -1494,10 +1506,23 @@ export function InvoiceProductParser({
             </div>
 
             <input
+              ref={pdfInputRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={(e) => {
+                handleFilePicked(e.target.files?.[0] || null);
+                e.currentTarget.value = '';
+              }}
+              className="hidden"
+            />
+            <input
               ref={fileInputRef}
               type="file"
-              accept="image/*,.pdf,application/pdf"
-              onChange={(e) => handleFilePicked(e.target.files?.[0] || null)}
+              accept="image/*"
+              onChange={(e) => {
+                handleFilePicked(e.target.files?.[0] || null);
+                e.currentTarget.value = '';
+              }}
               className="hidden"
             />
             <input
@@ -1505,7 +1530,10 @@ export function InvoiceProductParser({
               type="file"
               accept="image/*"
               capture="environment"
-              onChange={(e) => handleFilePicked(e.target.files?.[0] || null)}
+              onChange={(e) => {
+                handleFilePicked(e.target.files?.[0] || null);
+                e.currentTarget.value = '';
+              }}
               className="hidden"
             />
 
