@@ -9,7 +9,7 @@ import Image from 'next/image';
 import { BookOpen, CheckCircle2, CopyPlus, Sparkles, X } from 'lucide-react';
 import { Product, Category } from '@/lib/types/database';
 import { createProduct, updateProduct } from '@/lib/actions/admin';
-import { createClient } from '@/lib/supabase/client';
+import { processProductImageInBrowser } from '@/lib/utils/productImageProcessor';
 import { useAppAuth } from '@/components/Providers';
 import { VoiceProductAssistant } from '@/components/VoiceProductAssistant';
 import { ExtractedProductFields } from '@/lib/utils/voiceProductAi';
@@ -79,6 +79,8 @@ export function ProductForm({
   const [serverError, setServerError] = useState('');
   const [images, setImages] = useState<string[]>(product?.images || []);
   const [uploading, setUploading] = useState(false);
+  const [replaceExistingImages, setReplaceExistingImages] = useState(false);
+  const [imageNotices, setImageNotices] = useState<Array<{ type: 'warning' | 'error'; text: string }>>([]);
 
   const [autofillOpen, setAutofillOpen] = useState(false);
   const [autofillSource, setAutofillSource] = useState<Product | null>(null);
@@ -249,39 +251,103 @@ export function ProductForm({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    const shouldReplace =
+      replaceExistingImages &&
+      images.length > 0 &&
+      window.confirm(
+        `Replace all ${images.length} existing image(s) with the new upload(s)? Unreferenced files in storage will be cleaned up when you save.`
+      );
+
+    if (replaceExistingImages && images.length > 0 && !shouldReplace) {
+      setReplaceExistingImages(false);
+      e.target.value = '';
+      return;
+    }
+
     setUploading(true);
-    const supabase = createClient();
+    setImageNotices([]);
+    const notices: Array<{ type: 'warning' | 'error'; text: string }> = [];
+    const uploadedUrls: string[] = [];
 
     try {
-      const uploadPromises = Array.from(files).map(async (file) => {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `${Math.random()}.${fileExt}`;
-        const filePath = `products/${fileName}`;
+      for (const rawFile of Array.from(files)) {
+        let previewToRevoke = '';
+        try {
+          const processed = await processProductImageInBrowser(rawFile);
+          previewToRevoke = processed.previewUrl;
 
-        const { error: uploadError } = await supabase.storage
-          .from('product-images')
-          .upload(filePath, file);
+          if (processed.isLowResolution && processed.lowResolutionWarning) {
+            notices.push({
+              type: 'warning',
+              text: `${rawFile.name}: ${processed.lowResolutionWarning}`,
+            });
+          }
 
-        if (uploadError) throw uploadError;
+          const formData = new FormData();
+          formData.append('file', processed.file);
+          formData.append('productId', 'draft');
 
-        const {
-          data: { publicUrl },
-        } = supabase.storage.from('product-images').getPublicUrl(filePath);
+          const res = await fetch('/api/admin/products/upload-image', {
+            method: 'POST',
+            body: formData,
+          });
+          const payload = (await res.json().catch(() => ({}))) as {
+            publicUrl?: string;
+            error?: string;
+          };
 
-        return publicUrl;
-      });
+          if (!res.ok || !payload.publicUrl) {
+            throw new Error(payload.error || `Upload failed (${res.status})`);
+          }
+          uploadedUrls.push(payload.publicUrl);
+        } catch (fileErr: unknown) {
+          const msg =
+            fileErr instanceof Error ? fileErr.message : `Failed to process "${rawFile.name}"`;
+          notices.push({ type: 'error', text: msg });
+        } finally {
+          if (previewToRevoke) {
+            URL.revokeObjectURL(previewToRevoke);
+          }
+        }
+      }
 
-      const newImages = await Promise.all(uploadPromises);
-      setImages([...images, ...newImages]);
-      showToast('Images uploaded!', { type: 'success' });
-    } catch (error: any) {
-      showToast('Failed to upload images: ' + error.message, { type: 'error' });
+      if (uploadedUrls.length > 0) {
+        if (shouldReplace) {
+          setImages(uploadedUrls);
+          setReplaceExistingImages(false);
+          showToast(`Replaced existing images with ${uploadedUrls.length} photo(s)!`, {
+            type: 'success',
+          });
+        } else {
+          setImages((prev) => [
+            ...prev,
+            ...uploadedUrls.filter((u) => !prev.includes(u)),
+          ]);
+          showToast(`Uploaded ${uploadedUrls.length} image(s) (appended)!`, {
+            type: 'success',
+          });
+        }
+      } else if (notices.some((n) => n.type === 'error')) {
+        const firstErr = notices.find((n) => n.type === 'error');
+        showToast(firstErr?.text || 'No valid images were uploaded.', { type: 'error' });
+      }
+      setImageNotices(notices);
     } finally {
       setUploading(false);
+      e.target.value = '';
     }
   };
 
   const removeImage = (index: number) => {
+    const targetUrl = images[index];
+    if (!targetUrl) return;
+    if (
+      !window.confirm(
+        'Remove this image from the product? If no other product uses this file, it will be cleaned up from storage when saved.'
+      )
+    ) {
+      return;
+    }
     setImages(images.filter((_, i) => i !== index));
   };
 
@@ -918,17 +984,51 @@ export function ProductForm({
 
         <div>
           <label className="block text-sm font-medium mb-1 text-gray-900">
-            Images (Optional)
+            Images (Optional){' '}
+            <span className="text-xs font-normal text-gray-500">
+              — JPEG, PNG, WebP up to 4 MB; fitted onto square white canvas
+            </span>
           </label>
           <input
             type="file"
             multiple
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
             onChange={handleImageUpload}
             disabled={uploading}
             className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
           />
-          {uploading && <p className="text-sm text-gray-600 mt-1">Uploading...</p>}
+          {images.length > 0 && (
+            <label className="mt-2 inline-flex items-center gap-2 text-xs text-gray-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={replaceExistingImages}
+                onChange={(e) => setReplaceExistingImages(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-gray-300 text-indigo-900 focus:ring-indigo-500"
+              />
+              Replace existing images on next upload (default appends without replacing)
+            </label>
+          )}
+          {uploading && (
+            <p className="text-sm text-indigo-700 mt-1.5 font-medium">
+              Processing &amp; uploading images securely...
+            </p>
+          )}
+          {imageNotices.length > 0 && (
+            <div className="mt-2 space-y-1.5">
+              {imageNotices.map((notice, idx) => (
+                <div
+                  key={`${notice.type}-${idx}`}
+                  className={`text-xs px-3 py-2 rounded-xl border ${
+                    notice.type === 'error'
+                      ? 'bg-red-50 border-red-200 text-red-700'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  {notice.text}
+                </div>
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4">
             {images.map((image, index) => (
               <div key={index} className="relative h-24 w-full">

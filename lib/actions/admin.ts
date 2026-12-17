@@ -31,6 +31,7 @@ import {
   normalizeTitleKey,
   sanitizeCatalogMetadata,
 } from '@/lib/utils/productMetadata';
+import { safelyDeleteProductImageObjects } from '@/lib/actions/productImages';
 import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 
 export type ProductInput = {
@@ -221,6 +222,19 @@ export async function updateProduct(
     variants: sanitizedVariants,
   };
 
+  let previousImages: string[] = [];
+  try {
+    const prodTable = adminSupabase.from('products');
+    if (prodTable && typeof prodTable.select === 'function') {
+      const { data: prevRow } = await prodTable.select('images').eq('id', id).single();
+      if (Array.isArray(prevRow?.images)) {
+        previousImages = prevRow.images.filter((u: unknown): u is string => typeof u === 'string');
+      }
+    }
+  } catch {
+    // Non-blocking fallback when mocked
+  }
+
   let { error } = await adminSupabase.from('products').update(payload).eq('id', id);
 
   if (error && (isMissingColumnError(error, 'variants') || error.message?.toLowerCase().includes('mrp'))) {
@@ -248,6 +262,11 @@ export async function updateProduct(
     saveCatalogMetadataEntry(id, sanitizedMeta),
   ]);
 
+  const removedImages = previousImages.filter((url) => !(data.images || []).includes(url));
+  if (removedImages.length > 0) {
+    await safelyDeleteProductImageObjects(adminSupabase, removedImages, id);
+  }
+
   revalidateStoreAndAdmin(id);
   return { success: true };
 }
@@ -263,6 +282,19 @@ export async function deleteProduct(
 
   const adminSupabase = createAdminClient();
 
+  let previousImages: string[] = [];
+  try {
+    const prodTable = adminSupabase.from('products');
+    if (prodTable && typeof prodTable.select === 'function') {
+      const { data: prevRow } = await prodTable.select('images').eq('id', id).single();
+      if (Array.isArray(prevRow?.images)) {
+        previousImages = prevRow.images.filter((u: unknown): u is string => typeof u === 'string');
+      }
+    }
+  } catch {
+    // Non-blocking fallback
+  }
+
   const { error } = await adminSupabase.from('products').delete().eq('id', id);
 
   if (error) {
@@ -273,6 +305,10 @@ export async function deleteProduct(
     saveProductVariantsEntry(id, null),
     saveCatalogMetadataEntry(id, null),
   ]);
+
+  if (previousImages.length > 0) {
+    await safelyDeleteProductImageObjects(adminSupabase, previousImages);
+  }
 
   revalidateStoreAndAdmin(id);
   return { success: true };
@@ -301,6 +337,24 @@ export async function bulkDeleteProducts(
   }
 
   const adminSupabase = createAdminClient();
+
+  let removedImages: string[] = [];
+  try {
+    const prodTable = adminSupabase.from('products');
+    if (prodTable && typeof prodTable.select === 'function') {
+      const { data: prevRows } = await prodTable.select('id, images').in('id', uniqueIds);
+      if (Array.isArray(prevRows)) {
+        removedImages = prevRows.flatMap((row: { images?: unknown }) =>
+          Array.isArray(row?.images)
+            ? row.images.filter((u: unknown): u is string => typeof u === 'string')
+            : []
+        );
+      }
+    }
+  } catch {
+    // Non-blocking fallback
+  }
+
   const { error } = await adminSupabase
     .from('products')
     .delete()
@@ -314,6 +368,10 @@ export async function bulkDeleteProducts(
     removeVariantsEntries(uniqueIds),
     removeCatalogMetadataEntries(uniqueIds),
   ]);
+
+  if (removedImages.length > 0) {
+    await safelyDeleteProductImageObjects(adminSupabase, removedImages);
+  }
 
   await logAppEvent({
     level: 'info',

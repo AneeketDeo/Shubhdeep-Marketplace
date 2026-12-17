@@ -17,6 +17,7 @@ import {
   CheckSquare,
   Layers,
   BookOpen,
+  Images,
 } from 'lucide-react';
 import { Category, Product } from '@/lib/types/database';
 import { ProductRatingSummary } from '@/lib/utils/reviews';
@@ -250,6 +251,13 @@ export function AdminProductsClient({
         <div className="flex flex-wrap gap-2.5 sm:gap-3">
           <LazyInvoiceUpload categories={categories} />
           <LazyBulkUpload />
+          <Link
+            href="/admin/products/images"
+            className="bg-amber-600 text-white px-4 py-2 rounded-xl font-semibold hover:bg-amber-700 flex items-center gap-2 transition text-sm"
+          >
+            <Images className="h-4 w-4" />
+            Bulk Photos
+          </Link>
           <Link
             href="/admin/products/new"
             className="bg-indigo-900 text-white px-4 py-2 rounded-xl font-semibold hover:bg-indigo-800 flex items-center gap-2 transition text-sm"
