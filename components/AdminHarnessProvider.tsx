@@ -19,6 +19,19 @@ import {
 } from '@/lib/utils/geminiLiveHarness';
 import { useAppAuth } from '@/components/Providers';
 
+export type HarnessWebImageCandidate = {
+  imageUrl: string;
+  sourcePageUrl: string;
+  domain: string;
+  title: string;
+  width: number | null;
+  height: number | null;
+  authorityTier: string;
+  verificationStatus: 'verified' | 'not_verified';
+  visionNote?: string;
+  previewDataUrl?: string | null;
+};
+
 export type HarnessTimelineEvent = {
   id: string;
   kind: 'user' | 'assistant' | 'tool' | 'blocked' | 'system' | 'error';
@@ -26,6 +39,9 @@ export type HarnessTimelineEvent = {
   detail?: string;
   fallbackRoute?: string;
   timestamp: string;
+  imageCandidates?: HarnessWebImageCandidate[];
+  imageTargetProductId?: string | null;
+  imageTargetProductTitle?: string;
 };
 
 export type ProductWorkspaceBridge = {
@@ -36,12 +52,14 @@ export type ProductFormBridge = {
   fillFields: (fields: Record<string, unknown>) => { updatedFields: string[]; warnings?: string[] };
   triggerAutofill: (query: string) => { matchedTitle?: string | null; message: string };
   generateSku: () => { sku: string };
+  addImageUrl?: (publicUrl: string) => { added: boolean; count: number };
   submitForm: () => { submitted: boolean; message: string };
 };
 
 export type AdminHarnessContextValue = {
   status: 'idle' | 'connecting' | 'live' | 'error';
   micActive: boolean;
+  micLevel: number;
   speakerMuted: boolean;
   liveModel: string;
   configured: boolean | null;
@@ -54,6 +72,11 @@ export type AdminHarnessContextValue = {
   toggleMic: () => Promise<void>;
   toggleSpeakerMute: () => void;
   sendTextCommand: (text: string) => Promise<void>;
+  attachWebCandidateImage: (params: {
+    imageUrl: string;
+    sourcePageUrl?: string;
+    productId?: string | null;
+  }) => Promise<{ success: boolean; publicUrl?: string; attachedTo?: string; error?: string }>;
   clearEvents: () => void;
   registerWorkspaceBridge: (bridge: ProductWorkspaceBridge | null) => void;
   registerProductFormBridge: (bridge: ProductFormBridge | null) => void;
@@ -72,6 +95,7 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
 
   const [status, setStatus] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
   const [micActive, setMicActive] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const [speakerMuted, setSpeakerMuted] = useState(false);
   const [liveModel, setLiveModel] = useState(DEFAULT_GEMINI_LIVE_MODEL);
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -81,9 +105,30 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioBridgeRef = useRef<GeminiLiveAudioBridge | null>(null);
+  const setupCompleteRef = useRef(false);
+  const pendingInitialTextRef = useRef<string | null>(null);
   const workspaceBridgeRef = useRef<ProductWorkspaceBridge | null>(null);
   const productFormBridgeRef = useRef<ProductFormBridge | null>(null);
   const pathnameRef = useRef(pathname);
+
+  const sendRealtimeAudioChunk = useCallback((ws: WebSocket, base64Pcm: string) => {
+    if (ws.readyState !== WebSocket.OPEN || !setupCompleteRef.current) return;
+    ws.send(
+      JSON.stringify({
+        realtimeInput: {
+          audio: {
+            mimeType: 'audio/pcm;rate=16000',
+            data: base64Pcm,
+          },
+        },
+      })
+    );
+  }, []);
+
+  const sendRealtimeAudioEnd = useCallback((ws: WebSocket | null) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN || !setupCompleteRef.current) return;
+    ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+  }, []);
 
   useEffect(() => {
     pathnameRef.current = pathname;
@@ -121,6 +166,8 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const stopSession = useCallback(() => {
+    setupCompleteRef.current = false;
+    pendingInitialTextRef.current = null;
     if (audioBridgeRef.current) {
       audioBridgeRef.current.dispose();
       audioBridgeRef.current = null;
@@ -131,6 +178,7 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
       } catch {}
       wsRef.current = null;
     }
+    setMicLevel(0);
     setMicActive(false);
     setStatus('idle');
   }, []);
@@ -290,6 +338,42 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
         return { ok: false, error: payload.error || `HTTP ${execRes.status}` };
       }
 
+      const resPayload =
+        payload.result && typeof payload.result === 'object'
+          ? (payload.result as Record<string, unknown>)
+          : null;
+
+      if (fnName === 'search_product_web_images' && resPayload) {
+        const rawCandidates = Array.isArray(resPayload.candidates)
+          ? (resPayload.candidates as HarnessWebImageCandidate[])
+          : [];
+        appendEvent({
+          kind: 'tool',
+          title: `Web Image Search (${rawCandidates.length} found)`,
+          detail:
+            typeof resPayload.visionSummary === 'string'
+              ? resPayload.visionSummary
+              : `Query: "${String(resPayload.queryUsed || '')}"`,
+          imageCandidates: rawCandidates,
+          imageTargetProductId:
+            typeof resPayload.productId === 'string' ? resPayload.productId : null,
+          imageTargetProductTitle:
+            typeof resPayload.productTitle === 'string' ? resPayload.productTitle : undefined,
+        });
+
+        // Strip large previewDataUrl thumbnails before sending toolResponse back to Live WebSocket
+        return {
+          ...payload,
+          result: {
+            ...resPayload,
+            candidates: rawCandidates.map(({ previewDataUrl, ...rest }) => ({
+              ...rest,
+              hasThumbnailPreview: Boolean(previewDataUrl),
+            })),
+          },
+        };
+      }
+
       appendEvent({
         kind: 'tool',
         title: `Executed ${policy.label}`,
@@ -317,12 +401,25 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
       }
 
       if (msg.setupComplete) {
+        setupCompleteRef.current = true;
         setStatus('live');
         appendEvent({
           kind: 'system',
           title: `Connected to ${liveModel}`,
           detail: 'Ready for voice or text commands.',
         });
+        if (pendingInitialTextRef.current && ws.readyState === WebSocket.OPEN) {
+          const textToSend = pendingInitialTextRef.current;
+          pendingInitialTextRef.current = null;
+          ws.send(
+            JSON.stringify({
+              clientContent: {
+                turns: [{ role: 'user', parts: [{ text: textToSend }] }],
+                turnComplete: true,
+              },
+            })
+          );
+        }
         return;
       }
 
@@ -386,16 +483,9 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
     async (options?: { enableMic?: boolean; initialContextText?: string }) => {
       if (status === 'connecting' || status === 'live') {
         if (options?.enableMic && !micActive && audioBridgeRef.current && wsRef.current) {
-          await audioBridgeRef.current.startMicrophone((b64) => {
-            if (wsRef.current?.readyState === WebSocket.OPEN) {
-              wsRef.current.send(
-                JSON.stringify({
-                  realtimeInput: {
-                    mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: b64 }],
-                  },
-                })
-              );
-            }
+          await audioBridgeRef.current.startMicrophone((b64, level) => {
+            setMicLevel(level);
+            if (wsRef.current) sendRealtimeAudioChunk(wsRef.current, b64);
           });
           setMicActive(true);
         }
@@ -415,6 +505,29 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
       setStatus('connecting');
       setErrorMessage(null);
       setDrawerOpen(true);
+      setupCompleteRef.current = false;
+      pendingInitialTextRef.current = options?.initialContextText || null;
+
+      const bridge = new GeminiLiveAudioBridge();
+      bridge.setSpeakerMuted(speakerMuted);
+      audioBridgeRef.current = bridge;
+
+      // Capture mic permission immediately inside user click before async token/WS waits
+      let micReady = false;
+      if (options?.enableMic) {
+        try {
+          await bridge.prepareMicrophoneStream();
+          micReady = true;
+        } catch (micErr) {
+          const msg =
+            micErr instanceof Error ? micErr.message : 'Microphone access denied.';
+          appendEvent({
+            kind: 'error',
+            title: 'Microphone Unavailable',
+            detail: `${msg} You can still type commands below.`,
+          });
+        }
+      }
 
       try {
         const tokenRes = await fetch('/api/admin/harness/live-token', { method: 'POST' });
@@ -430,54 +543,28 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
 
         if (tokenData.liveModel) setLiveModel(tokenData.liveModel);
 
-        const bridge = new GeminiLiveAudioBridge();
-        bridge.setSpeakerMuted(speakerMuted);
-        audioBridgeRef.current = bridge;
-
         const ws = new WebSocket(tokenData.wsUrl);
         wsRef.current = ws;
 
         ws.onopen = async () => {
           ws.send(JSON.stringify({ setup: { model: tokenData.model } }));
 
-          if (options?.enableMic) {
+          if (micReady) {
             try {
-              await bridge.startMicrophone((b64) => {
-                if (ws.readyState === WebSocket.OPEN) {
-                  ws.send(
-                    JSON.stringify({
-                      realtimeInput: {
-                        mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: b64 }],
-                      },
-                    })
-                  );
-                }
+              await bridge.startMicrophone((b64, level) => {
+                setMicLevel(level);
+                sendRealtimeAudioChunk(ws, b64);
               });
               setMicActive(true);
             } catch (micErr) {
               const msg =
-                micErr instanceof Error ? micErr.message : 'Microphone access denied.';
+                micErr instanceof Error ? micErr.message : 'Microphone start failed.';
               appendEvent({
                 kind: 'error',
                 title: 'Microphone Unavailable',
                 detail: `${msg} You can still type commands below.`,
               });
             }
-          }
-
-          if (options?.initialContextText) {
-            setTimeout(() => {
-              if (ws.readyState === WebSocket.OPEN) {
-                ws.send(
-                  JSON.stringify({
-                    clientContent: {
-                      turns: [{ role: 'user', parts: [{ text: options.initialContextText }] }],
-                      turnComplete: true,
-                    },
-                  })
-                );
-              }
-            }, 400);
           }
         };
 
@@ -491,7 +578,9 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
         };
 
         ws.onclose = (ev) => {
+          setupCompleteRef.current = false;
           audioBridgeRef.current?.stopMicrophone();
+          setMicLevel(0);
           setMicActive(false);
           if (ev.code !== 1000 && ev.reason) {
             setErrorMessage(`Session closed (${ev.code}): ${ev.reason}`);
@@ -501,13 +590,23 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
           }
         };
       } catch (err) {
+        bridge.dispose();
+        audioBridgeRef.current = null;
         const msg = err instanceof Error ? err.message : 'Unable to start Gemini 4 Live.';
         setErrorMessage(msg);
         setStatus('error');
         showToast(msg, { type: 'error' });
       }
     },
-    [appendEvent, handleServerMessage, micActive, showToast, speakerMuted, status]
+    [
+      appendEvent,
+      handleServerMessage,
+      micActive,
+      sendRealtimeAudioChunk,
+      showToast,
+      speakerMuted,
+      status,
+    ]
   );
 
   const toggleMic = useCallback(async () => {
@@ -521,22 +620,35 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
 
     if (micActive) {
       bridge.stopMicrophone();
+      sendRealtimeAudioEnd(ws);
+      setMicLevel(0);
       setMicActive(false);
     } else {
-      await bridge.startMicrophone((b64) => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(
-            JSON.stringify({
-              realtimeInput: {
-                mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: b64 }],
-              },
-            })
-          );
-        }
-      });
-      setMicActive(true);
+      try {
+        await bridge.startMicrophone((b64, level) => {
+          setMicLevel(level);
+          sendRealtimeAudioChunk(ws, b64);
+        });
+        setMicActive(true);
+      } catch (micErr) {
+        const msg = micErr instanceof Error ? micErr.message : 'Microphone access denied.';
+        appendEvent({
+          kind: 'error',
+          title: 'Microphone Unavailable',
+          detail: msg,
+        });
+        showToast(msg, { type: 'error' });
+      }
     }
-  }, [micActive, startSession, status]);
+  }, [
+    appendEvent,
+    micActive,
+    sendRealtimeAudioChunk,
+    sendRealtimeAudioEnd,
+    showToast,
+    startSession,
+    status,
+  ]);
 
   const toggleSpeakerMute = useCallback(() => {
     setSpeakerMuted((prev) => {
@@ -570,6 +682,58 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
     [appendEvent, startSession]
   );
 
+  const attachWebCandidateImage = useCallback(
+    async (params: {
+      imageUrl: string;
+      sourcePageUrl?: string;
+      productId?: string | null;
+    }): Promise<{ success: boolean; publicUrl?: string; attachedTo?: string; error?: string }> => {
+      try {
+        const formAdd = productFormBridgeRef.current?.addImageUrl;
+        const targetProdId = params.productId?.trim() || undefined;
+        const res = await fetch('/api/admin/products/attach-web-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageUrl: params.imageUrl,
+            sourcePageUrl: params.sourcePageUrl,
+            productId: targetProdId,
+            mode: 'append',
+          }),
+        });
+        const payload = (await res.json().catch(() => ({}))) as {
+          success?: boolean;
+          publicUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !payload.publicUrl) {
+          const msg = payload.error || `Failed to attach image (${res.status})`;
+          showToast(msg, { type: 'error' });
+          return { success: false, error: msg };
+        }
+
+        let attachedTo = targetProdId ? 'Product record' : 'Storage bucket';
+        if (formAdd) {
+          const addedRes = formAdd(payload.publicUrl);
+          if (addedRes.added) {
+            attachedTo = targetProdId ? 'Product record & Form' : 'ProductForm draft';
+          }
+        }
+        appendEvent({
+          kind: 'tool',
+          title: 'Web Image Attached',
+          detail: `Verified & saved safely (${attachedTo}).`,
+        });
+        return { success: true, publicUrl: payload.publicUrl, attachedTo };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to attach web image.';
+        showToast(msg, { type: 'error' });
+        return { success: false, error: msg };
+      }
+    },
+    [appendEvent, showToast]
+  );
+
   const clearEvents = useCallback(() => setEvents([]), []);
 
   const registerWorkspaceBridge = useCallback((bridge: ProductWorkspaceBridge | null) => {
@@ -585,6 +749,7 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
       value={{
         status,
         micActive,
+        micLevel,
         speakerMuted,
         liveModel,
         configured,
@@ -597,6 +762,7 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
         toggleMic,
         toggleSpeakerMute,
         sendTextCommand,
+        attachWebCandidateImage,
         clearEvents,
         registerWorkspaceBridge,
         registerProductFormBridge,

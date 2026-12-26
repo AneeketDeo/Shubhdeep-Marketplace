@@ -92,6 +92,7 @@ export class GeminiLiveAudioBridge {
   private playbackCtx: AudioContext | null = null;
   private mediaStream: MediaStream | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
+  private sinkGainNode: GainNode | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private fallbackScriptNode: ScriptProcessorNode | null = null;
   private workletBlobUrl: string | null = null;
@@ -107,8 +108,14 @@ export class GeminiLiveAudioBridge {
     }
   }
 
-  async startMicrophone(onPcm16Base64: (base64Pcm: string) => void): Promise<void> {
-    if (this.micRunning) return;
+  /**
+   * Call directly inside a user click handler before async network fetches so browsers
+   * preserve user-gesture permission and AudioContext activation.
+   */
+  async prepareMicrophoneStream(): Promise<MediaStream> {
+    if (this.mediaStream && this.mediaStream.getAudioTracks().some((t) => t.readyState === 'live')) {
+      return this.mediaStream;
+    }
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
@@ -120,27 +127,56 @@ export class GeminiLiveAudioBridge {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
-        sampleRate: 16_000,
         echoCancellation: true,
         noiseSuppression: true,
+        autoGainControl: true,
       },
     });
+    this.mediaStream = stream;
+    return stream;
+  }
+
+  async startMicrophone(
+    onPcm16Base64: (base64Pcm: string, rmsLevel: number) => void
+  ): Promise<void> {
+    if (this.micRunning) return;
+    const stream = await this.prepareMicrophoneStream();
 
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx({ sampleRate: 16_000 });
+
+    let ctx: AudioContext;
+    try {
+      ctx = new AudioCtx({ sampleRate: 16_000 });
+    } catch {
+      ctx = new AudioCtx();
+    }
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
 
     const source = ctx.createMediaStreamSource(stream);
+    const silentGain = ctx.createGain();
+    silentGain.gain.value = 0;
+    silentGain.connect(ctx.destination);
+
+    this.captureCtx = ctx;
+    this.sourceNode = source;
+    this.sinkGainNode = silentGain;
+    this.micRunning = true;
+
     const emitSamples = (samples: Float32Array) => {
       if (!this.micRunning) return;
       const downsampled = downsampleFloat32(samples, ctx.sampleRate, 16_000);
+      let sumSquares = 0;
+      for (let i = 0; i < downsampled.length; i++) {
+        sumSquares += downsampled[i] * downsampled[i];
+      }
+      const rms = downsampled.length > 0 ? Math.sqrt(sumSquares / downsampled.length) : 0;
       const int16 = float32ToInt16Pcm(downsampled);
       const b64 = arrayBufferToBase64(int16.buffer as ArrayBuffer);
-      if (b64) onPcm16Base64(b64);
+      if (b64) onPcm16Base64(b64, Math.min(1, rms * 4));
     };
 
     try {
@@ -154,7 +190,7 @@ export class GeminiLiveAudioBridge {
           if (ev.data) emitSamples(ev.data);
         };
         source.connect(worklet);
-        worklet.connect(ctx.destination);
+        worklet.connect(silentGain);
         this.workletNode = worklet;
       } else {
         throw new Error('No AudioWorklet support');
@@ -166,14 +202,9 @@ export class GeminiLiveAudioBridge {
         emitSamples(ev.inputBuffer.getChannelData(0));
       };
       source.connect(processor);
-      processor.connect(ctx.destination);
+      processor.connect(silentGain);
       this.fallbackScriptNode = processor;
     }
-
-    this.captureCtx = ctx;
-    this.mediaStream = stream;
-    this.sourceNode = source;
-    this.micRunning = true;
   }
 
   stopMicrophone() {
@@ -189,6 +220,12 @@ export class GeminiLiveAudioBridge {
         this.fallbackScriptNode.disconnect();
       } catch {}
       this.fallbackScriptNode = null;
+    }
+    if (this.sinkGainNode) {
+      try {
+        this.sinkGainNode.disconnect();
+      } catch {}
+      this.sinkGainNode = null;
     }
     if (this.sourceNode) {
       try {

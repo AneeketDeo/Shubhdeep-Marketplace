@@ -81,6 +81,8 @@ export function ProductForm({
   const [loading, setLoading] = useState(false);
   const [serverError, setServerError] = useState('');
   const [images, setImages] = useState<string[]>(product?.images || []);
+  const imagesRef = useRef<string[]>(images);
+  imagesRef.current = images;
   const [uploading, setUploading] = useState(false);
   const [replaceExistingImages, setReplaceExistingImages] = useState(false);
   const [imageNotices, setImageNotices] = useState<Array<{ type: 'warning' | 'error'; text: string }>>([]);
@@ -562,6 +564,15 @@ export function ProductForm({
       generateSku: () => {
         bridgeActionsRef.current.generateSku();
         return { sku: String(watch('sku') || '') };
+      },
+      addImageUrl: (publicUrl: string) => {
+        const clean = (publicUrl || '').trim();
+        const currentCount = imagesRef.current.length;
+        if (!clean) return { added: false, count: currentCount };
+        const alreadyPresent = imagesRef.current.includes(clean);
+        setImages((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+        showToast('Attached web image to ProductForm.', { type: 'success' });
+        return { added: true, count: alreadyPresent ? currentCount : currentCount + 1 };
       },
       submitForm: () => {
         if (!formElementRef.current) {

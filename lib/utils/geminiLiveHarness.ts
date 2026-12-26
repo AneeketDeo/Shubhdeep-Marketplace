@@ -393,6 +393,35 @@ export const HARNESS_COMMAND_CATALOG: HarnessCommandPolicyEntry[] = [
     },
   },
   {
+    name: 'search_product_web_images',
+    label: 'Search Product Web Images',
+    sensitivity: 'non_sensitive',
+    domain: 'images_and_invoices',
+    executionTarget: 'server',
+    allowedInHarness: true,
+    reason: 'Runs safe Serper + Vision-vetted web image search and returns visual candidates for explicit admin click-to-attach.',
+    declaration: {
+      name: 'search_product_web_images',
+      description:
+        'Search the web for clean product photos (returns up to 4 vetted candidate thumbnails for the admin to click & attach). Provide title and optional brand, pack_size, sku, or explicit search query.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          query: { type: 'STRING', description: 'Optional explicit web image search query.' },
+          title: { type: 'STRING', description: 'Product title to search images for.' },
+          brand: { type: 'STRING', description: 'Brand or publisher name.' },
+          pack_size: { type: 'STRING', description: 'Pack size, page count, or ml/gsm.' },
+          sku: { type: 'STRING', description: 'Manufacturer model number or SKU.' },
+          productId: {
+            type: 'STRING',
+            description: 'Optional existing product UUID to attach approved images directly to.',
+          },
+          limit: { type: 'INTEGER', description: 'Max candidates to return (1-4, default 4).' },
+        },
+      },
+    },
+  },
+  {
     name: 'get_harness_command_policy',
     label: 'Get Harness Command Policy',
     sensitivity: 'non_sensitive',
@@ -724,8 +753,9 @@ If the admin asks for ANY sensitive command (for example: deleting products, bul
 1. Politely refuse execution and explain clearly that it is classified as a Sensitive command blocked from the AI harness.
 2. Call navigate_admin_page to take the admin directly to the relevant screen so they can perform it manually in the Admin UI.
 
-PRODUCT UPLOAD BEHAVIOR:
+PRODUCT UPLOAD & WEB IMAGE SEARCH BEHAVIOR:
 - On /admin/products/new, incrementally call fill_product_form_fields as the admin speaks or clarifies details (Title, Brand, Publication, Author, ISBN, Category, Subcategory, Pack Size, MRP, Price, Stock, Description).
+- When the admin asks to find or add product images from the web, call search_product_web_images with the product title/brand/pack_size (or query). Summarize the candidate sources/verdicts aloud and instruct the admin to click "Add Image" on the preferred candidate card in the Copilot panel (never invent or guess image URLs).
 - Note: In Indian retail, if MRP is given without selling price, clarify or set price appropriately when requested.
 - Only call submit_product_form when required fields are ready and the admin confirms saving.
 - Keep spoken responses concise, practical, and friendly (no markdown symbols or asterisks when speaking).`;

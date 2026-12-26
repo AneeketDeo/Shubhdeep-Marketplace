@@ -20,6 +20,13 @@ import {
 } from '@/lib/utils/geminiLiveHarness';
 import { logAppEvent, readApplicationLogs } from '@/lib/utils/logger';
 import { sanitizeCatalogMetadata } from '@/lib/utils/productMetadata';
+import { isConfiguredApiKey } from '@/lib/utils/voiceProductAi';
+import {
+  buildProductImageSearchQuery,
+  SearchProviderRateLimitError,
+  SerperImageSearchProvider,
+} from '@/lib/utils/webImageSearchProvider';
+import { vetWebImageCandidates } from '@/lib/utils/webImageVisionVetter';
 
 const searchProductsArgsSchema = z.object({
   query: z.string().trim().max(120).optional(),
@@ -99,6 +106,16 @@ const updateOrderTrackingArgsSchema = z.object({
   trackingUrl: z.string().trim().max(300).nullable().optional(),
   estimatedDelivery: z.string().trim().max(80).nullable().optional(),
   adminNotes: z.string().trim().max(400).nullable().optional(),
+});
+
+const searchProductWebImagesArgsSchema = z.object({
+  query: z.string().trim().max(180).optional(),
+  title: z.string().trim().max(160).optional(),
+  brand: z.string().trim().max(80).optional(),
+  pack_size: z.string().trim().max(48).optional(),
+  sku: z.string().trim().max(48).optional(),
+  productId: z.string().trim().max(100).optional(),
+  limit: z.number().int().min(1).max(4).optional().default(4),
 });
 
 export async function POST(req: NextRequest) {
@@ -500,6 +517,120 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: trackRes.error }, { status: 400 });
         }
         result = { updated: true, orderId: parsed.data.orderId };
+        break;
+      }
+
+      case 'search_product_web_images': {
+        const parsed = searchProductWebImagesArgsSchema.safeParse(rawArgs);
+        if (!parsed.success) {
+          return NextResponse.json(
+            { ok: false, error: parsed.error.issues[0]?.message || 'Invalid image search args' },
+            { status: 400 }
+          );
+        }
+
+        const serperKey = (process.env.SERPER_API_KEY || '').trim();
+        if (!isConfiguredApiKey(serperKey)) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                'SERPER_API_KEY is not configured on this server environment. Enable SERPER_API_KEY for Preview/Production to run web image search.',
+            },
+            { status: 503 }
+          );
+        }
+
+        let targetProd: {
+          id: string;
+          title: string;
+          brand?: string | null;
+          sku?: string | null;
+          pack_size?: string | null;
+        } | null = null;
+
+        if (parsed.data.productId) {
+          const allProds = await getProducts({ includeOutOfStock: true });
+          const hit = allProds.find(
+            (p) => p.id.toLowerCase() === parsed.data.productId!.toLowerCase()
+          );
+          if (hit) {
+            targetProd = hit;
+          }
+        }
+
+        const effectiveTitle = (
+          targetProd?.title ||
+          parsed.data.title ||
+          parsed.data.query ||
+          ''
+        ).trim();
+        const effectiveQuery = (
+          parsed.data.query ||
+          buildProductImageSearchQuery({
+            title: effectiveTitle,
+            brand: parsed.data.brand ?? targetProd?.brand,
+            sku: parsed.data.sku ?? targetProd?.sku,
+            pack_size: parsed.data.pack_size ?? targetProd?.pack_size,
+          })
+        ).trim();
+
+        if (!effectiveQuery) {
+          return NextResponse.json(
+            { ok: false, error: 'Provide a product title or search query for web image search.' },
+            { status: 400 }
+          );
+        }
+
+        try {
+          const provider = new SerperImageSearchProvider(serperKey);
+          const rawCandidates = await provider.searchImages(effectiveQuery, 10);
+          let aiRemaining = 3;
+          const vetted = await vetWebImageCandidates({
+            product: {
+              title: effectiveTitle || effectiveQuery,
+              brand: parsed.data.brand ?? targetProd?.brand ?? null,
+              sku: parsed.data.sku ?? targetProd?.sku ?? null,
+              pack_size: parsed.data.pack_size ?? targetProd?.pack_size ?? null,
+            },
+            rawCandidates,
+            reserveAiAttempt: async () => {
+              if (aiRemaining <= 0) return false;
+              aiRemaining -= 1;
+              return true;
+            },
+            maxCandidatesToReturn: parsed.data.limit,
+          });
+
+          result = {
+            queryUsed: effectiveQuery,
+            productId: targetProd?.id || null,
+            productTitle: targetProd?.title || effectiveTitle || effectiveQuery,
+            visionStatus: vetted.visionStatus,
+            visionSummary: vetted.visionSummary,
+            candidates: vetted.candidates.slice(0, parsed.data.limit).map((c) => ({
+              imageUrl: c.imageUrl,
+              sourcePageUrl: c.sourcePageUrl,
+              domain: c.domain,
+              title: c.title,
+              width: c.width,
+              height: c.height,
+              authorityTier: c.authorityTier,
+              verificationStatus: c.verificationStatus,
+              visionNote: c.visionNote,
+              previewDataUrl: c.previewDataUrl || null,
+            })),
+            rejectedCount: vetted.rejectedCandidates.length,
+          };
+        } catch (searchErr) {
+          if (searchErr instanceof SearchProviderRateLimitError) {
+            return NextResponse.json(
+              { ok: false, error: searchErr.message },
+              { status: 429 }
+            );
+          }
+          throw searchErr;
+        }
         break;
       }
 

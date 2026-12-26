@@ -367,4 +367,178 @@ describe('Gemini 4 Live Harness API routes: auth, ephemeral token isolation, and
     const stockJson = await stockRes.json();
     expect(stockJson.result.newStock).toBe(25);
   });
+
+  it('uses realtimeInput.audio (not deprecated mediaChunks) in AdminHarnessProvider', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const src = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'AdminHarnessProvider.tsx'),
+      'utf8'
+    );
+    expect(src).toContain("mimeType: 'audio/pcm;rate=16000'");
+    expect(src).toContain('audioStreamEnd: true');
+    expect(src).not.toContain('mediaChunks');
+  });
+
+  it('searches web product images via Serper in harness execute without enabling googleSearch on Live setup', async () => {
+    process.env.SERPER_API_KEY = 'serper-test-key-123456';
+
+    vi.doMock('@/lib/actions/auth', () => ({
+      getCurrentUser: vi.fn().mockResolvedValue({ id: 'adm-1', email: 'admin@shubhdeep.com' }),
+      isAdminEmail: vi.fn().mockResolvedValue(true),
+      assertAdmin: vi.fn().mockResolvedValue({ id: 'adm-1', email: 'admin@shubhdeep.com' }),
+    }));
+    vi.doMock('@/lib/utils/logger', () => ({
+      logAppEvent: vi.fn().mockResolvedValue(undefined),
+      readApplicationLogs: vi.fn().mockResolvedValue({ logs: [] }),
+    }));
+    vi.doMock('@/lib/actions/products', () => ({
+      getCategories: vi.fn().mockResolvedValue([]),
+      getProducts: vi.fn().mockResolvedValue([]),
+    }));
+    vi.doMock('@/lib/utils/webImageSearchProvider', async (importOriginal) => {
+      const orig = await importOriginal<typeof import('@/lib/utils/webImageSearchProvider')>();
+      return {
+        ...orig,
+        SerperImageSearchProvider: class {
+          async searchImages() {
+            return [
+              {
+                imageUrl: 'https://camlin.com/marker.jpg',
+                sourcePageUrl: 'https://camlin.com/product',
+                domain: 'camlin.com',
+                title: 'Camlin White Board Marker Black',
+                width: 800,
+                height: 800,
+                position: 1,
+                authorityTier: 'manufacturer',
+                authorityScore: 50,
+                isWatermarkedStockDomain: false,
+              },
+            ];
+          }
+        },
+      };
+    });
+    vi.doMock('@/lib/utils/webImageVisionVetter', () => ({
+      vetWebImageCandidates: vi.fn().mockResolvedValue({
+        candidates: [
+          {
+            imageUrl: 'https://camlin.com/marker.jpg',
+            sourcePageUrl: 'https://camlin.com/product',
+            domain: 'camlin.com',
+            title: 'Camlin White Board Marker Black',
+            width: 800,
+            height: 800,
+            authorityTier: 'manufacturer',
+            verificationStatus: 'verified',
+            visionNote: 'Matched cleanly.',
+            previewDataUrl: 'data:image/webp;base64,AA==',
+          },
+        ],
+        rejectedCandidates: [],
+        visionStatus: 'verified',
+        aiAttemptsMade: 1,
+        visionRateLimited: false,
+        retryAfterSeconds: 0,
+        visionSummary: 'Vision verified 1 clean candidate.',
+      }),
+    }));
+
+    const { POST } = await import('@/app/api/admin/harness/execute/route');
+    const res = await POST(
+      new Request('http://localhost/api/admin/harness/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          toolName: 'search_product_web_images',
+          args: { title: 'Camlin White Board Marker', brand: 'Camlin', limit: 4 },
+        }),
+      }) as any
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.ok).toBe(true);
+    expect(json.result.candidates).toHaveLength(1);
+    expect(json.result.candidates[0].imageUrl).toBe('https://camlin.com/marker.jpg');
+
+    const declNames = HARNESS_ALLOWED_DECLARATIONS.map((d) => d.name);
+    expect(declNames).toContain('search_product_web_images');
+    expect(declNames).not.toContain('approve_web_image');
+  });
+
+  it('enforces admin auth, https validation, SSRF download and bucket upload on attach-web-image', async () => {
+    vi.doMock('@/lib/actions/auth', () => ({
+      getCurrentUser: vi.fn().mockResolvedValue({ id: 'adm-1', email: 'admin@shubhdeep.com' }),
+      isAdminEmail: vi.fn().mockResolvedValue(true),
+    }));
+    vi.doMock('next/cache', () => ({
+      revalidatePath: vi.fn(),
+      revalidateTag: vi.fn(),
+    }));
+    vi.doMock('@/lib/utils/logger', () => ({
+      logAppEvent: vi.fn().mockResolvedValue(undefined),
+    }));
+    vi.doMock('@/lib/utils/safeImageDownloader', () => ({
+      downloadExternalImageSafely: vi.fn().mockResolvedValue({
+        buffer: Buffer.from('img-bytes'),
+        contentType: 'image/webp',
+        finalUrl: 'https://camlin.com/marker.jpg',
+        extension: 'webp',
+      }),
+    }));
+    vi.doMock('@/lib/utils/webImageServerProcessor', () => ({
+      normalizeProductImageOnServer: vi.fn().mockResolvedValue({
+        buffer: Buffer.from('processed-webp'),
+        mimeType: 'image/webp',
+        ext: 'webp',
+        originalWidth: 800,
+        originalHeight: 800,
+        outputWidth: 800,
+        outputHeight: 800,
+        lowResolutionWarning: null,
+      }),
+    }));
+    const uploadSpy = vi.fn().mockResolvedValue({ error: null });
+    vi.doMock('@/lib/supabase/admin', () => ({
+      createAdminClient: () => ({
+        storage: {
+          from: () => ({
+            upload: uploadSpy,
+            getPublicUrl: (p: string) => ({
+              data: { publicUrl: `https://example.supabase.co/storage/v1/object/public/product-images/${p}` },
+            }),
+            remove: vi.fn().mockResolvedValue({ error: null }),
+          }),
+        },
+      }),
+    }));
+
+    const { POST } = await import('@/app/api/admin/products/attach-web-image/route');
+
+    const badProtoRes = await POST(
+      new Request('http://localhost/api/admin/products/attach-web-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageUrl: 'http://127.0.0.1/secret.png' }),
+      }) as any
+    );
+    expect(badProtoRes.status).toBe(400);
+
+    const okRes = await POST(
+      new Request('http://localhost/api/admin/products/attach-web-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageUrl: 'https://camlin.com/marker.jpg',
+          sourcePageUrl: 'https://camlin.com/product',
+        }),
+      }) as any
+    );
+    expect(okRes.status).toBe(200);
+    const okJson = await okRes.json();
+    expect(okJson.success).toBe(true);
+    expect(okJson.publicUrl).toContain('product-images/products/draft/');
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
+  });
 });

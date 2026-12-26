@@ -5,6 +5,9 @@ import Link from 'next/link';
 import {
   Bot,
   CheckCircle2,
+  ExternalLink,
+  ImagePlus,
+  Loader2,
   Mic,
   MicOff,
   Send,
@@ -25,12 +28,15 @@ export function AdminGeminiLiveHarness() {
   const harness = useAdminHarness();
   const [tab, setTab] = useState<'session' | 'policy'>('session');
   const [inputText, setInputText] = useState('');
+  const [attachingUrl, setAttachingUrl] = useState<string | null>(null);
+  const [attachedUrls, setAttachedUrls] = useState<Record<string, boolean>>({});
 
   if (!harness) return null;
 
   const {
     status,
     micActive,
+    micLevel,
     speakerMuted,
     liveModel,
     configured,
@@ -43,8 +49,25 @@ export function AdminGeminiLiveHarness() {
     toggleMic,
     toggleSpeakerMute,
     sendTextCommand,
+    attachWebCandidateImage,
     clearEvents,
   } = harness;
+
+  const handleAttachCandidate = async (
+    imageUrl: string,
+    sourcePageUrl: string,
+    productId?: string | null
+  ) => {
+    setAttachingUrl(imageUrl);
+    try {
+      const res = await attachWebCandidateImage({ imageUrl, sourcePageUrl, productId });
+      if (res.success) {
+        setAttachedUrls((prev) => ({ ...prev, [imageUrl]: true }));
+      }
+    } finally {
+      setAttachingUrl(null);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,13 +195,24 @@ export function AdminGeminiLiveHarness() {
             onClick={() => void toggleMic()}
             title={micActive ? 'Mute Mic' : 'Unmute Mic'}
             aria-label={micActive ? 'Mute Mic' : 'Unmute Mic'}
-            className={`p-1.5 rounded-lg border text-xs transition ${
+            className={`p-1.5 rounded-lg border text-xs transition inline-flex items-center gap-1 ${
               micActive
                 ? 'bg-red-50 border-red-300 text-red-700'
                 : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200'
             }`}
           >
             {micActive ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+            {micActive && (
+              <span
+                aria-hidden="true"
+                className="w-6 h-1.5 rounded-full bg-red-200 overflow-hidden inline-block"
+              >
+                <span
+                  className="block h-full bg-red-600 transition-all duration-75"
+                  style={{ width: `${Math.max(12, Math.round(micLevel * 100))}%` }}
+                />
+              </span>
+            )}
           </button>
 
           <button
@@ -292,6 +326,84 @@ export function AdminGeminiLiveHarness() {
                     <span>{ev.timestamp}</span>
                   </div>
                   {ev.detail && <p className="mt-1 text-xs break-words">{ev.detail}</p>}
+                  {ev.imageCandidates && ev.imageCandidates.length > 0 && (
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      {ev.imageCandidates.map((cand) => {
+                        const isAttaching = attachingUrl === cand.imageUrl;
+                        const isAttached = Boolean(attachedUrls[cand.imageUrl]);
+                        return (
+                          <div
+                            key={cand.imageUrl}
+                            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 flex flex-col gap-1"
+                          >
+                            <div className="relative aspect-square w-full rounded-lg bg-white border border-slate-100 overflow-hidden flex items-center justify-center">
+                              {cand.previewDataUrl ? (
+                                <img
+                                  src={cand.previewDataUrl}
+                                  alt={cand.title || 'Candidate product photo'}
+                                  className="w-full h-full object-contain"
+                                />
+                              ) : (
+                                <span className="text-[10px] text-slate-400 px-1 text-center">
+                                  No preview
+                                </span>
+                              )}
+                              <span
+                                className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                  cand.verificationStatus === 'verified'
+                                    ? 'bg-emerald-700 text-white'
+                                    : 'bg-amber-600 text-white'
+                                }`}
+                              >
+                                {cand.verificationStatus === 'verified' ? 'Verified' : 'Unverified'}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-1 text-[10px] text-slate-600 dark:text-slate-300">
+                              <span className="truncate font-medium">{cand.domain}</span>
+                              <a
+                                href={cand.sourcePageUrl || cand.imageUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Open source ${cand.domain}`}
+                                className="shrink-0 text-indigo-600 dark:text-indigo-300 hover:underline"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isAttaching || isAttached}
+                              onClick={() =>
+                                void handleAttachCandidate(
+                                  cand.imageUrl,
+                                  cand.sourcePageUrl,
+                                  ev.imageTargetProductId
+                                )
+                              }
+                              className="w-full py-1 px-2 rounded-lg text-[10px] font-semibold inline-flex items-center justify-center gap-1 bg-indigo-900 text-white hover:bg-indigo-800 disabled:bg-emerald-700 disabled:opacity-90 transition"
+                            >
+                              {isAttaching ? (
+                                <>
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  Adding...
+                                </>
+                              ) : isAttached ? (
+                                <>
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Added
+                                </>
+                              ) : (
+                                <>
+                                  <ImagePlus className="h-3 w-3" />
+                                  Add Image
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   {ev.fallbackRoute && (
                     <Link
                       href={ev.fallbackRoute}
