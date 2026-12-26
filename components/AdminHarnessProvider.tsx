@@ -1,0 +1,608 @@
+'use client';
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { GeminiLiveAudioBridge } from '@/lib/utils/liveAudioBridge';
+import {
+  ADMIN_ROUTE_MAP,
+  AdminRouteKey,
+  DEFAULT_GEMINI_LIVE_MODEL,
+  getHarnessCommandPolicyEntry,
+  isSensitiveHarnessCommand,
+} from '@/lib/utils/geminiLiveHarness';
+import { useAppAuth } from '@/components/Providers';
+
+export type HarnessTimelineEvent = {
+  id: string;
+  kind: 'user' | 'assistant' | 'tool' | 'blocked' | 'system' | 'error';
+  title: string;
+  detail?: string;
+  fallbackRoute?: string;
+  timestamp: string;
+};
+
+export type ProductWorkspaceBridge = {
+  setMode: (mode: 'single' | 'invoice') => void;
+};
+
+export type ProductFormBridge = {
+  fillFields: (fields: Record<string, unknown>) => { updatedFields: string[]; warnings?: string[] };
+  triggerAutofill: (query: string) => { matchedTitle?: string | null; message: string };
+  generateSku: () => { sku: string };
+  submitForm: () => { submitted: boolean; message: string };
+};
+
+export type AdminHarnessContextValue = {
+  status: 'idle' | 'connecting' | 'live' | 'error';
+  micActive: boolean;
+  speakerMuted: boolean;
+  liveModel: string;
+  configured: boolean | null;
+  errorMessage: string | null;
+  events: HarnessTimelineEvent[];
+  drawerOpen: boolean;
+  setDrawerOpen: (open: boolean) => void;
+  startSession: (options?: { enableMic?: boolean; initialContextText?: string }) => Promise<void>;
+  stopSession: () => void;
+  toggleMic: () => Promise<void>;
+  toggleSpeakerMute: () => void;
+  sendTextCommand: (text: string) => Promise<void>;
+  clearEvents: () => void;
+  registerWorkspaceBridge: (bridge: ProductWorkspaceBridge | null) => void;
+  registerProductFormBridge: (bridge: ProductFormBridge | null) => void;
+};
+
+const AdminHarnessContext = createContext<AdminHarnessContextValue | null>(null);
+
+export function useAdminHarness() {
+  return useContext(AdminHarnessContext);
+}
+
+export function AdminHarnessProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { showToast } = useAppAuth();
+
+  const [status, setStatus] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
+  const [micActive, setMicActive] = useState(false);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [liveModel, setLiveModel] = useState(DEFAULT_GEMINI_LIVE_MODEL);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [events, setEvents] = useState<HarnessTimelineEvent[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const audioBridgeRef = useRef<GeminiLiveAudioBridge | null>(null);
+  const workspaceBridgeRef = useRef<ProductWorkspaceBridge | null>(null);
+  const productFormBridgeRef = useRef<ProductFormBridge | null>(null);
+  const pathnameRef = useRef(pathname);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
+  const appendEvent = useCallback(
+    (entry: Omit<HarnessTimelineEvent, 'id' | 'timestamp'>) => {
+      setEvents((prev) => [
+        ...prev.slice(-60),
+        {
+          ...entry,
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: new Date().toLocaleTimeString(),
+        },
+      ]);
+    },
+    []
+  );
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/harness/live-token')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setConfigured(Boolean(data.configured));
+        if (data.liveModel) setLiveModel(String(data.liveModel));
+      })
+      .catch(() => {
+        if (active) setConfigured(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const stopSession = useCallback(() => {
+    if (audioBridgeRef.current) {
+      audioBridgeRef.current.dispose();
+      audioBridgeRef.current = null;
+    }
+    if (wsRef.current) {
+      try {
+        wsRef.current.close();
+      } catch {}
+      wsRef.current = null;
+    }
+    setMicActive(false);
+    setStatus('idle');
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopSession();
+    };
+  }, [stopSession]);
+
+  const executeSingleToolCall = useCallback(
+    async (fnName: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      const policy = getHarnessCommandPolicyEntry(fnName);
+
+      // 1. Explicit hard-block guard for sensitive commands
+      if (!policy || isSensitiveHarnessCommand(fnName)) {
+        const msg = policy
+          ? `Blocked sensitive command "${policy.label}" (${fnName}). ${policy.reason}`
+          : `Blocked unregistered command "${fnName}".`;
+        appendEvent({
+          kind: 'blocked',
+          title: `Blocked Sensitive Command: ${fnName}`,
+          detail: msg,
+          fallbackRoute: policy?.fallbackAdminRoute || '/admin/products',
+        });
+        return {
+          ok: false,
+          blocked: true,
+          classification: 'sensitive',
+          fallbackAdminRoute: policy?.fallbackAdminRoute || '/admin/products',
+          error: msg,
+        };
+      }
+
+      // 2. Client UI / Navigation tools
+      if (policy.executionTarget === 'client') {
+        switch (fnName) {
+          case 'navigate_admin_page': {
+            const routeKey = String(args.route || 'products') as AdminRouteKey;
+            const productId = typeof args.productId === 'string' ? args.productId.trim() : '';
+            const targetPath =
+              routeKey === 'products_edit' && productId
+                ? `/admin/products/${encodeURIComponent(productId)}/edit`
+                : ADMIN_ROUTE_MAP[routeKey] || '/admin/products';
+            router.push(targetPath);
+            appendEvent({
+              kind: 'tool',
+              title: `Navigated -> ${targetPath}`,
+            });
+            return { ok: true, navigatedTo: targetPath };
+          }
+
+          case 'switch_product_workspace_mode': {
+            const mode = args.mode === 'invoice' ? 'invoice' : 'single';
+            if (!pathnameRef.current.startsWith('/admin/products/new')) {
+              router.push('/admin/products/new');
+            }
+            if (workspaceBridgeRef.current) {
+              workspaceBridgeRef.current.setMode(mode);
+              appendEvent({
+                kind: 'tool',
+                title: `Switched workspace to ${mode} mode`,
+              });
+              return { ok: true, mode };
+            }
+            return {
+              ok: true,
+              note: `Navigated to /admin/products/new. Switch to ${mode} tab once loaded.`,
+            };
+          }
+
+          case 'fill_product_form_fields': {
+            if (!productFormBridgeRef.current) {
+              router.push('/admin/products/new');
+              return {
+                ok: false,
+                error:
+                  'ProductForm is not mounted yet. Navigated to /admin/products/new — please retry filling once loaded.',
+              };
+            }
+            const res = productFormBridgeRef.current.fillFields(args);
+            appendEvent({
+              kind: 'tool',
+              title: `Updated ProductForm (${res.updatedFields.length} field(s))`,
+              detail: res.updatedFields.join(', '),
+            });
+            return { ok: true, ...res };
+          }
+
+          case 'trigger_product_autofill': {
+            if (!productFormBridgeRef.current) {
+              return {
+                ok: false,
+                error: 'Open /admin/products/new (Single Product Form) first to run autofill.',
+              };
+            }
+            const q = String(args.query || '');
+            const res = productFormBridgeRef.current.triggerAutofill(q);
+            appendEvent({
+              kind: 'tool',
+              title: res.matchedTitle ? `Autofilled "${res.matchedTitle}"` : 'Autofill Lookup',
+              detail: res.message,
+            });
+            return { ok: Boolean(res.matchedTitle), ...res };
+          }
+
+          case 'generate_product_sku': {
+            if (!productFormBridgeRef.current) {
+              return { ok: false, error: 'Open ProductForm first to generate SKU.' };
+            }
+            const res = productFormBridgeRef.current.generateSku();
+            appendEvent({ kind: 'tool', title: `Generated SKU ${res.sku}` });
+            return { ok: true, ...res };
+          }
+
+          case 'submit_product_form': {
+            if (!productFormBridgeRef.current) {
+              return { ok: false, error: 'No active ProductForm mounted on this page.' };
+            }
+            const res = productFormBridgeRef.current.submitForm();
+            appendEvent({ kind: 'tool', title: 'Triggered Product Form Submit', detail: res.message });
+            return { ok: res.submitted, ...res };
+          }
+
+          default:
+            return { ok: false, error: `Unknown client tool ${fnName}` };
+        }
+      }
+
+      // 3. Server API tools (admin + Zod verified)
+      const execRes = await fetch('/api/admin/harness/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toolName: fnName, args }),
+      });
+      const payload = (await execRes.json().catch(() => ({}))) as Record<string, unknown>;
+
+      if (execRes.status === 403 && payload.blocked) {
+        appendEvent({
+          kind: 'blocked',
+          title: `Blocked Sensitive Command: ${fnName}`,
+          detail: String(payload.error || 'Blocked by server policy'),
+          fallbackRoute:
+            typeof payload.fallbackAdminRoute === 'string'
+              ? payload.fallbackAdminRoute
+              : '/admin/products',
+        });
+        return payload;
+      }
+
+      if (!execRes.ok) {
+        appendEvent({
+          kind: 'error',
+          title: `Tool Failed: ${fnName}`,
+          detail: String(payload.error || `HTTP ${execRes.status}`),
+        });
+        return { ok: false, error: payload.error || `HTTP ${execRes.status}` };
+      }
+
+      appendEvent({
+        kind: 'tool',
+        title: `Executed ${policy.label}`,
+        detail: typeof payload.result === 'object' ? 'Completed cleanly' : String(payload.result || ''),
+      });
+      return payload;
+    },
+    [appendEvent, router]
+  );
+
+  const handleServerMessage = useCallback(
+    async (ws: WebSocket, rawData: string | Blob) => {
+      let txt = '';
+      try {
+        txt = typeof rawData === 'string' ? rawData : await rawData.text();
+      } catch {
+        return;
+      }
+
+      let msg: Record<string, any>;
+      try {
+        msg = JSON.parse(txt);
+      } catch {
+        return;
+      }
+
+      if (msg.setupComplete) {
+        setStatus('live');
+        appendEvent({
+          kind: 'system',
+          title: `Connected to ${liveModel}`,
+          detail: 'Ready for voice or text commands.',
+        });
+        return;
+      }
+
+      if (msg.serverContent) {
+        const sc = msg.serverContent;
+        if (sc.interrupted) {
+          audioBridgeRef.current?.clearPlaybackQueue();
+        }
+        if (sc.inputTranscription?.text) {
+          appendEvent({
+            kind: 'user',
+            title: 'You (Voice)',
+            detail: String(sc.inputTranscription.text).trim(),
+          });
+        }
+        if (sc.outputTranscription?.text) {
+          appendEvent({
+            kind: 'assistant',
+            title: 'Gemini 4 Live',
+            detail: String(sc.outputTranscription.text).trim(),
+          });
+        }
+        const parts = sc.modelTurn?.parts;
+        if (Array.isArray(parts)) {
+          for (const part of parts) {
+            if (part?.inlineData?.mimeType?.startsWith('audio/pcm') && part.inlineData.data) {
+              audioBridgeRef.current?.enqueueOutputPcm24k(String(part.inlineData.data));
+            }
+            if (typeof part?.text === 'string' && part.text.trim()) {
+              appendEvent({
+                kind: 'assistant',
+                title: 'Gemini 4 Live',
+                detail: part.text.trim(),
+              });
+            }
+          }
+        }
+      }
+
+      if (msg.toolCall?.functionCalls && Array.isArray(msg.toolCall.functionCalls)) {
+        const responses: Array<Record<string, unknown>> = [];
+        for (const fc of msg.toolCall.functionCalls) {
+          const fnName = String(fc?.name || '');
+          const fnArgs = fc?.args && typeof fc.args === 'object' ? fc.args : {};
+          const outcome = await executeSingleToolCall(fnName, fnArgs);
+          responses.push({
+            id: fc.id,
+            name: fnName,
+            response: { result: outcome },
+          });
+        }
+        if (ws.readyState === WebSocket.OPEN && responses.length > 0) {
+          ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+        }
+      }
+    },
+    [appendEvent, executeSingleToolCall, liveModel]
+  );
+
+  const startSession = useCallback(
+    async (options?: { enableMic?: boolean; initialContextText?: string }) => {
+      if (status === 'connecting' || status === 'live') {
+        if (options?.enableMic && !micActive && audioBridgeRef.current && wsRef.current) {
+          await audioBridgeRef.current.startMicrophone((b64) => {
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              wsRef.current.send(
+                JSON.stringify({
+                  realtimeInput: {
+                    mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: b64 }],
+                  },
+                })
+              );
+            }
+          });
+          setMicActive(true);
+        }
+        if (options?.initialContextText && wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(
+            JSON.stringify({
+              clientContent: {
+                turns: [{ role: 'user', parts: [{ text: options.initialContextText }] }],
+                turnComplete: true,
+              },
+            })
+          );
+        }
+        return;
+      }
+
+      setStatus('connecting');
+      setErrorMessage(null);
+      setDrawerOpen(true);
+
+      try {
+        const tokenRes = await fetch('/api/admin/harness/live-token', { method: 'POST' });
+        const tokenData = (await tokenRes.json().catch(() => ({}))) as {
+          wsUrl?: string;
+          model?: string;
+          liveModel?: string;
+          error?: string;
+        };
+        if (!tokenRes.ok || !tokenData.wsUrl || !tokenData.model) {
+          throw new Error(tokenData.error || 'Failed to start Gemini 4 Live session.');
+        }
+
+        if (tokenData.liveModel) setLiveModel(tokenData.liveModel);
+
+        const bridge = new GeminiLiveAudioBridge();
+        bridge.setSpeakerMuted(speakerMuted);
+        audioBridgeRef.current = bridge;
+
+        const ws = new WebSocket(tokenData.wsUrl);
+        wsRef.current = ws;
+
+        ws.onopen = async () => {
+          ws.send(JSON.stringify({ setup: { model: tokenData.model } }));
+
+          if (options?.enableMic) {
+            try {
+              await bridge.startMicrophone((b64) => {
+                if (ws.readyState === WebSocket.OPEN) {
+                  ws.send(
+                    JSON.stringify({
+                      realtimeInput: {
+                        mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: b64 }],
+                      },
+                    })
+                  );
+                }
+              });
+              setMicActive(true);
+            } catch (micErr) {
+              const msg =
+                micErr instanceof Error ? micErr.message : 'Microphone access denied.';
+              appendEvent({
+                kind: 'error',
+                title: 'Microphone Unavailable',
+                detail: `${msg} You can still type commands below.`,
+              });
+            }
+          }
+
+          if (options?.initialContextText) {
+            setTimeout(() => {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(
+                  JSON.stringify({
+                    clientContent: {
+                      turns: [{ role: 'user', parts: [{ text: options.initialContextText }] }],
+                      turnComplete: true,
+                    },
+                  })
+                );
+              }
+            }, 400);
+          }
+        };
+
+        ws.onmessage = (ev) => {
+          void handleServerMessage(ws, ev.data);
+        };
+
+        ws.onerror = () => {
+          setErrorMessage('WebSocket connection to Gemini 4 Live encountered an error.');
+          setStatus('error');
+        };
+
+        ws.onclose = (ev) => {
+          audioBridgeRef.current?.stopMicrophone();
+          setMicActive(false);
+          if (ev.code !== 1000 && ev.reason) {
+            setErrorMessage(`Session closed (${ev.code}): ${ev.reason}`);
+            setStatus('error');
+          } else {
+            setStatus('idle');
+          }
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to start Gemini 4 Live.';
+        setErrorMessage(msg);
+        setStatus('error');
+        showToast(msg, { type: 'error' });
+      }
+    },
+    [appendEvent, handleServerMessage, micActive, showToast, speakerMuted, status]
+  );
+
+  const toggleMic = useCallback(async () => {
+    if (status !== 'live' && status !== 'connecting') {
+      await startSession({ enableMic: true });
+      return;
+    }
+    const bridge = audioBridgeRef.current;
+    const ws = wsRef.current;
+    if (!bridge || !ws) return;
+
+    if (micActive) {
+      bridge.stopMicrophone();
+      setMicActive(false);
+    } else {
+      await bridge.startMicrophone((b64) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              realtimeInput: {
+                mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: b64 }],
+              },
+            })
+          );
+        }
+      });
+      setMicActive(true);
+    }
+  }, [micActive, startSession, status]);
+
+  const toggleSpeakerMute = useCallback(() => {
+    setSpeakerMuted((prev) => {
+      const next = !prev;
+      audioBridgeRef.current?.setSpeakerMuted(next);
+      return next;
+    });
+  }, []);
+
+  const sendTextCommand = useCallback(
+    async (rawText: string) => {
+      const text = rawText.trim();
+      if (!text) return;
+
+      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        await startSession({ enableMic: false, initialContextText: text });
+        appendEvent({ kind: 'user', title: 'You (Text)', detail: text });
+        return;
+      }
+
+      wsRef.current.send(
+        JSON.stringify({
+          clientContent: {
+            turns: [{ role: 'user', parts: [{ text }] }],
+            turnComplete: true,
+          },
+        })
+      );
+      appendEvent({ kind: 'user', title: 'You (Text)', detail: text });
+    },
+    [appendEvent, startSession]
+  );
+
+  const clearEvents = useCallback(() => setEvents([]), []);
+
+  const registerWorkspaceBridge = useCallback((bridge: ProductWorkspaceBridge | null) => {
+    workspaceBridgeRef.current = bridge;
+  }, []);
+
+  const registerProductFormBridge = useCallback((bridge: ProductFormBridge | null) => {
+    productFormBridgeRef.current = bridge;
+  }, []);
+
+  return (
+    <AdminHarnessContext.Provider
+      value={{
+        status,
+        micActive,
+        speakerMuted,
+        liveModel,
+        configured,
+        errorMessage,
+        events,
+        drawerOpen,
+        setDrawerOpen,
+        startSession,
+        stopSession,
+        toggleMic,
+        toggleSpeakerMute,
+        sendTextCommand,
+        clearEvents,
+        registerWorkspaceBridge,
+        registerProductFormBridge,
+      }}
+    >
+      {children}
+    </AdminHarnessContext.Provider>
+  );
+}

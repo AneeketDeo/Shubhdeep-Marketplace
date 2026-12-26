@@ -11,6 +11,7 @@ import { Product, Category } from '@/lib/types/database';
 import { createProduct, updateProduct } from '@/lib/actions/admin';
 import { processProductImageInBrowser } from '@/lib/utils/productImageProcessor';
 import { useAppAuth } from '@/components/Providers';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
 import { VoiceProductAssistant } from '@/components/VoiceProductAssistant';
 import { ExtractedProductFields } from '@/lib/utils/voiceProductAi';
 import {
@@ -75,6 +76,8 @@ export function ProductForm({
 }: ProductFormProps) {
   const router = useRouter();
   const { showToast } = useAppAuth();
+  const harness = useAdminHarness();
+  const formElementRef = useRef<HTMLFormElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [serverError, setServerError] = useState('');
   const [images, setImages] = useState<string[]>(product?.images || []);
@@ -422,53 +425,156 @@ export function ProductForm({
     }
   };
 
-  const applyVoiceFields = (fields: ExtractedProductFields) => {
-    if (fields.title) {
-      setValue('title', fields.title, { shouldValidate: true, shouldDirty: true });
+  const applyLiveOrVoicePatch = (raw: Record<string, unknown>): string[] => {
+    const updatedFields: string[] = [];
+    const replaceEmptyOnly = Boolean(raw.replaceEmptyOnly);
+
+    const shouldSetStr = (key: keyof ProductFormData, val: unknown): string | null => {
+      if (typeof val !== 'string' || !val.trim()) return null;
+      if (replaceEmptyOnly && String(watch(key) || '').trim()) return null;
+      return val.trim();
+    };
+
+    const stringKeys: Array<keyof ProductFormData> = [
+      'title',
+      'description',
+      'subcategory',
+      'sku',
+      'brand',
+      'publication',
+      'author',
+      'isbn',
+      'edition',
+      'subject',
+      'language',
+      'pack_size',
+      'material',
+      'binding',
+      'grade_level',
+    ];
+
+    for (const key of stringKeys) {
+      const next = shouldSetStr(key, raw[key]);
+      if (next !== null) {
+        setValue(key, next, {
+          shouldDirty: true,
+          shouldValidate: key === 'title' || key === 'description',
+        });
+        updatedFields.push(key);
+      }
     }
-    if (fields.description) {
-      setValue('description', fields.description, { shouldValidate: true, shouldDirty: true });
+
+    if (typeof raw.price === 'number' && Number.isFinite(raw.price) && raw.price > 0) {
+      if (!replaceEmptyOnly || !watch('price')) {
+        setValue('price', raw.price, { shouldValidate: true, shouldDirty: true });
+        updatedFields.push('price');
+      }
     }
-    if (fields.price !== undefined) {
-      setValue('price', fields.price, { shouldValidate: true, shouldDirty: true });
+    if (typeof raw.mrp === 'number' && Number.isFinite(raw.mrp) && raw.mrp > 0) {
+      if (!replaceEmptyOnly || !watch('mrp')) {
+        setValue('mrp', raw.mrp, { shouldValidate: true, shouldDirty: true });
+        updatedFields.push('mrp');
+      }
     }
-    if (fields.mrp !== undefined) {
-      setValue('mrp', fields.mrp, { shouldValidate: true, shouldDirty: true });
+    if (typeof raw.stock === 'number' && Number.isFinite(raw.stock) && raw.stock >= 0) {
+      if (!replaceEmptyOnly || watch('stock') === undefined) {
+        setValue('stock', Math.floor(raw.stock), { shouldValidate: true, shouldDirty: true });
+        updatedFields.push('stock');
+      }
     }
-    if (fields.stock !== undefined) {
-      setValue('stock', fields.stock, { shouldValidate: true, shouldDirty: true });
+
+    let resolvedCategoryId = typeof raw.category_id === 'string' ? raw.category_id.trim() : '';
+    if (!resolvedCategoryId && typeof raw.category_name === 'string' && raw.category_name.trim()) {
+      const needle = raw.category_name.trim().toLowerCase();
+      const matched = categories.find(
+        (c) =>
+          c.name.toLowerCase() === needle ||
+          c.name.toLowerCase().includes(needle) ||
+          needle.includes(c.name.toLowerCase())
+      );
+      if (matched) resolvedCategoryId = matched.id;
     }
-    if (fields.category_id) {
-      setValue('category_id', fields.category_id, { shouldValidate: true, shouldDirty: true });
+    if (resolvedCategoryId && (!replaceEmptyOnly || !watch('category_id'))) {
+      setValue('category_id', resolvedCategoryId, { shouldValidate: true, shouldDirty: true });
+      updatedFields.push('category_id');
     }
-    if (fields.subcategory) {
-      setValue('subcategory', fields.subcategory, { shouldDirty: true });
+
+    const variantUpdates = [
+      typeof raw.colors === 'string' && raw.colors.trim() ? ('colors' as const) : null,
+      typeof raw.sizes === 'string' && raw.sizes.trim() ? ('sizes' as const) : null,
+      typeof raw.styles === 'string' && raw.styles.trim() ? ('styles' as const) : null,
+    ].filter(Boolean);
+    if (variantUpdates.length > 0) {
+      setEnableVariants(true);
+      if (typeof raw.colors === 'string' && raw.colors.trim()) {
+        setColorsInput(raw.colors.trim());
+        updatedFields.push('colors');
+      }
+      if (typeof raw.sizes === 'string' && raw.sizes.trim()) {
+        setSizesInput(raw.sizes.trim());
+        updatedFields.push('sizes');
+      }
+      if (typeof raw.styles === 'string' && raw.styles.trim()) {
+        setStylesInput(raw.styles.trim());
+        updatedFields.push('styles');
+      }
     }
-    if (fields.publication) {
-      setValue('publication', fields.publication, { shouldDirty: true });
-    }
-    if (fields.author) {
-      setValue('author', fields.author, { shouldDirty: true });
-    }
-    if (fields.isbn) {
-      setValue('isbn', fields.isbn, { shouldDirty: true });
-    }
-    if (fields.brand) {
-      setValue('brand', fields.brand, { shouldDirty: true });
-    }
-    if (fields.sku) {
-      setValue('sku', fields.sku, { shouldDirty: true });
-    }
-    if (fields.subject) {
-      setValue('subject', fields.subject, { shouldDirty: true });
-    }
-    if (fields.language) {
-      setValue('language', fields.language, { shouldDirty: true });
-    }
-    if (fields.pack_size) {
-      setValue('pack_size', fields.pack_size, { shouldDirty: true });
-    }
+
+    return updatedFields;
   };
+
+  const applyVoiceFields = (fields: ExtractedProductFields) => {
+    applyLiveOrVoicePatch(fields as unknown as Record<string, unknown>);
+  };
+
+  const bridgeActionsRef = useRef({
+    fillFields: applyLiveOrVoicePatch,
+    applyAutofill: handleApplyAutofill,
+    generateSku: handleGenerateSku,
+  });
+  bridgeActionsRef.current = {
+    fillFields: applyLiveOrVoicePatch,
+    applyAutofill: handleApplyAutofill,
+    generateSku: handleGenerateSku,
+  };
+
+  useEffect(() => {
+    if (!harness) return;
+    harness.registerProductFormBridge({
+      fillFields: (fields) => {
+        const updatedFields = bridgeActionsRef.current.fillFields(fields);
+        if (updatedFields.length > 0) {
+          showToast(`Gemini 4 Live updated ${updatedFields.length} field(s).`, { type: 'info' });
+        }
+        return { updatedFields };
+      },
+      triggerAutofill: (query) => {
+        const matches = findAutofillProductMatches(query, existingProducts, 1);
+        if (!matches[0]) {
+          return { matchedTitle: null, message: `No existing product matched "${query}".` };
+        }
+        bridgeActionsRef.current.applyAutofill(matches[0]);
+        return {
+          matchedTitle: matches[0].title,
+          message: `Populated form fields from "${matches[0].title}".`,
+        };
+      },
+      generateSku: () => {
+        bridgeActionsRef.current.generateSku();
+        return { sku: String(watch('sku') || '') };
+      },
+      submitForm: () => {
+        if (!formElementRef.current) {
+          return { submitted: false, message: 'Product form is not currently mounted.' };
+        }
+        formElementRef.current.requestSubmit();
+        return { submitted: true, message: 'Submitted ProductForm for validation & save.' };
+      },
+    });
+    return () => {
+      harness.registerProductFormBridge(null);
+    };
+  }, [existingProducts, harness, showToast, watch]);
 
   const parsedColors = enableVariants ? parseVariantListInput(colorsInput) : [];
   const parsedSizes = enableVariants ? parseVariantListInput(sizesInput) : [];
@@ -483,6 +589,7 @@ export function ProductForm({
         />
       )}
       <form
+        ref={formElementRef}
         onSubmit={handleSubmit(onSubmit)}
         className="max-w-3xl bg-white text-gray-900 border border-gray-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6"
       >

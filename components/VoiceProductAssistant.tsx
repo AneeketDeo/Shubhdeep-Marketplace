@@ -11,10 +11,12 @@ import {
   CheckCircle2,
   AlertCircle,
   ImagePlus,
+  Bot,
 } from 'lucide-react';
 import { Category } from '@/lib/types/database';
 import { ExtractedProductFields } from '@/lib/utils/voiceProductAi';
 import { useAppAuth } from '@/components/Providers';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
 
 type VoiceProductAssistantProps = {
   categories: Category[];
@@ -38,6 +40,7 @@ export function VoiceProductAssistant({
   onApplyFields,
 }: VoiceProductAssistantProps) {
   const { showToast } = useAppAuth();
+  const harness = useAdminHarness();
 
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [providers, setProviders] = useState({ groq: false, gemini: false });
@@ -375,6 +378,29 @@ export function VoiceProductAssistant({
 
       {/* Controls row */}
       <div className="flex flex-wrap items-center gap-3">
+        {harness && (
+          <button
+            type="button"
+            onClick={() =>
+              void harness.startSession({
+                enableMic: true,
+                initialContextText: `I am on Add Product. Available categories: ${categories
+                  .slice(0, 12)
+                  .map((c) => c.name)
+                  .join(', ')}. Listen as I describe products and call fill_product_form_fields live.`,
+              })
+            }
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 transition shadow-sm"
+          >
+            <Bot className="h-4 w-4" />
+            <span>
+              {harness.status === 'live'
+                ? 'Gemini 4 Live Connected'
+                : 'Start Gemini 4 Live Upload'}
+            </span>
+          </button>
+        )}
+
         {!listening ? (
           <button
             type="button"

@@ -184,6 +184,20 @@ try {
     });
     record('API Auth: Unauthenticated POST /api/admin/products/image-search/approve', imgApprovePost.status === 401, `HTTP ${imgApprovePost.status}`);
 
+    const harnessTokenPost = await fetch(`http://localhost:${PORT}/api/admin/harness/live-token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    record('API Auth: Unauthenticated POST /api/admin/harness/live-token', harnessTokenPost.status === 401, `HTTP ${harnessTokenPost.status}`);
+
+    const harnessExecPost = await fetch(`http://localhost:${PORT}/api/admin/harness/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ toolName: 'get_dashboard_stats', args: {} }),
+    });
+    record('API Auth: Unauthenticated POST /api/admin/harness/execute', harnessExecPost.status === 401, `HTTP ${harnessExecPost.status}`);
+
     const adminCreateProdPost = await fetch(`http://localhost:${PORT}/api/admin/products`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

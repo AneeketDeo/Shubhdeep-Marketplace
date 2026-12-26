@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PenLine, ReceiptText } from 'lucide-react';
 import { Category, Product } from '@/lib/types/database';
 import { ExtractedProductFields } from '@/lib/utils/voiceProductAi';
 import { ProductForm } from '@/components/ProductForm';
 import { InvoiceProductParser } from '@/components/InvoiceProductParser';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
 
 type AddMode = 'single' | 'invoice';
 
@@ -16,9 +17,20 @@ export function NewProductWorkspace({
   categories: Category[];
   existingProducts?: Product[];
 }) {
+  const harness = useAdminHarness();
   const [mode, setMode] = useState<AddMode>('single');
   const [prefillFields, setPrefillFields] = useState<ExtractedProductFields | null>(null);
   const [prefillNonce, setPrefillNonce] = useState(0);
+
+  useEffect(() => {
+    if (!harness) return;
+    harness.registerWorkspaceBridge({
+      setMode: (nextMode) => setMode(nextMode),
+    });
+    return () => {
+      harness.registerWorkspaceBridge(null);
+    };
+  }, [harness]);
 
   const handleFillSingleProduct = (fields: ExtractedProductFields) => {
     setPrefillFields(fields);
