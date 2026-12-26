@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { getProducts, getCategories, ProductSortBy } from '@/lib/actions/products';
+import { getProductsPage, getCategories, ProductSortBy } from '@/lib/actions/products';
 import { getAllProductRatingSummaries } from '@/lib/actions/reviews';
 import { ProductCard } from '@/components/ProductCard';
 import { ProductFilters } from '@/components/ProductFilters';
@@ -15,19 +15,22 @@ type PageProps = {
     minPrice?: string;
     maxPrice?: string;
     discount?: string;
+    page?: string;
   }>;
 };
 
 export default async function CategoryPage({ params, searchParams }: PageProps) {
   const { id } = await params;
-  const { search, subcategory, sort, minPrice, maxPrice, discount } = await searchParams;
+  const { search, subcategory, sort, minPrice, maxPrice, discount, page } =
+    await searchParams;
 
   const parsedMin = minPrice ? Number(minPrice) : undefined;
   const parsedMax = maxPrice ? Number(maxPrice) : undefined;
   const discountOnly = discount === 'true';
+  const currentPage = Math.max(1, Math.floor(Number(page || '1') || 1));
 
-  const [products, categoryWideProducts, categories, ratingSummaries] = await Promise.all([
-    getProducts({
+  const [pagedResult, categories] = await Promise.all([
+    getProductsPage({
       categoryId: id,
       subcategory,
       search,
@@ -35,19 +38,30 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
       minPrice: parsedMin !== undefined && Number.isFinite(parsedMin) ? parsedMin : undefined,
       maxPrice: parsedMax !== undefined && Number.isFinite(parsedMax) ? parsedMax : undefined,
       discountOnly,
+      page: currentPage,
+      pageSize: 24,
     }),
-    getProducts({ categoryId: id }),
     getCategories(),
-    getAllProductRatingSummaries(),
   ]);
 
-  const subcategories = Array.from(
-    new Set(
-      categoryWideProducts
-        .map((p) => (p.subcategory || '').trim())
-        .filter(Boolean)
-    )
-  ).sort((a, b) => a.localeCompare(b));
+  const { products, totalCount, page: safePage, totalPages, subcategories } = pagedResult;
+  const ratingSummaries =
+    products.length > 0
+      ? await getAllProductRatingSummaries(products.map((p) => p.id))
+      : {};
+
+  const buildPageHref = (targetPage: number) => {
+    const qs = new URLSearchParams();
+    if (search) qs.set('search', search);
+    if (subcategory) qs.set('subcategory', subcategory);
+    if (sort) qs.set('sort', sort);
+    if (minPrice) qs.set('minPrice', minPrice);
+    if (maxPrice) qs.set('maxPrice', maxPrice);
+    if (discount) qs.set('discount', discount);
+    if (targetPage > 1) qs.set('page', String(targetPage));
+    const qStr = qs.toString();
+    return `/category/${id}${qStr ? `?${qStr}` : ''}`;
+  };
 
   const categoryName =
     categories.find((c) => c.id === id)?.name || 'All Products';
@@ -58,7 +72,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
         <div>
           <h1 className="text-3xl font-bold">{categoryName}</h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Showing {products.length} product{products.length === 1 ? '' : 's'}
+            Showing {products.length} of {totalCount} product{totalCount === 1 ? '' : 's'}
           </p>
         </div>
 
@@ -116,15 +130,52 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
           </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-          {products.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              ratingSummary={ratingSummaries[product.id] || null}
-            />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+            {products.map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                ratingSummary={ratingSummaries[product.id] || null}
+              />
+            ))}
+          </div>
+
+          {totalPages > 1 && (
+            <nav
+              aria-label="Catalog pagination"
+              className="mt-8 flex items-center justify-center gap-3"
+            >
+              {safePage > 1 ? (
+                <Link
+                  href={buildPageHref(safePage - 1)}
+                  className="px-4 py-2 rounded-xl border border-gray-300 bg-white text-sm font-semibold text-gray-800 hover:bg-gray-50"
+                >
+                  &larr; Previous
+                </Link>
+              ) : (
+                <span className="px-4 py-2 rounded-xl border border-gray-200 bg-gray-100 text-sm font-semibold text-gray-400">
+                  &larr; Previous
+                </span>
+              )}
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300 tabular-nums">
+                Page {safePage} of {totalPages}
+              </span>
+              {safePage < totalPages ? (
+                <Link
+                  href={buildPageHref(safePage + 1)}
+                  className="px-4 py-2 rounded-xl border border-gray-300 bg-white text-sm font-semibold text-gray-800 hover:bg-gray-50"
+                >
+                  Next &rarr;
+                </Link>
+              ) : (
+                <span className="px-4 py-2 rounded-xl border border-gray-200 bg-gray-100 text-sm font-semibold text-gray-400">
+                  Next &rarr;
+                </span>
+              )}
+            </nav>
+          )}
+        </>
       )}
     </div>
   );

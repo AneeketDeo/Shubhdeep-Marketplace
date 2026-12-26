@@ -90,18 +90,58 @@ export async function getReviewsForProduct(productId: string): Promise<ProductRe
   return Array.isArray(store[productId]) ? store[productId] : [];
 }
 
-export async function getAllProductRatingSummaries(): Promise<
-  Record<string, ProductRatingSummary>
-> {
+export async function getAllProductRatingSummaries(
+  productIds?: string[]
+): Promise<Record<string, ProductRatingSummary>> {
+  const summaries: Record<string, ProductRatingSummary> = {};
+  const filterSet = productIds && productIds.length > 0 ? new Set(productIds) : null;
+
+  if (hasSupabaseEnv()) {
+    try {
+      const supabase = await createClient();
+      if (typeof supabase.rpc === 'function') {
+        const { data: rpcData, error: rpcErr } = await supabase.rpc(
+          'get_product_rating_summaries',
+          {
+            p_product_ids: productIds && productIds.length > 0 ? productIds : null,
+          }
+        );
+
+        if (!rpcErr && Array.isArray(rpcData)) {
+          for (const row of rpcData as Array<{
+            product_id: string;
+            count: number | string;
+            average: number | string;
+          }>) {
+            const count = Number(row.count || 0);
+            if (count > 0) {
+              summaries[row.product_id] = {
+                count,
+                average: Number(row.average || 0),
+              };
+            }
+          }
+          return summaries;
+        }
+      }
+    } catch {
+      // Fall back to direct query below
+    }
+  }
+
   const grouped = new Map<string, ProductReview[]>();
 
   if (hasSupabaseEnv()) {
     try {
       const supabase = await createClient();
-      const { data, error } = await supabase
+      let query = supabase
         .from('product_reviews')
         .select('id, product_id, author_name, rating, comment, created_at')
         .limit(500);
+      if (productIds && productIds.length > 0) {
+        query = query.in('product_id', productIds);
+      }
+      const { data, error } = await query;
 
       if (!error && Array.isArray(data)) {
         for (const row of data) {
@@ -125,13 +165,13 @@ export async function getAllProductRatingSummaries(): Promise<
 
   const settingsStore = await readSettingsReviewsStore();
   for (const [productId, reviews] of Object.entries(settingsStore)) {
+    if (filterSet && !filterSet.has(productId)) continue;
     if (!Array.isArray(reviews)) continue;
     const existing = grouped.get(productId) || [];
     const seen = new Set(existing.map((r) => r.id));
     grouped.set(productId, [...existing, ...reviews.filter((r) => !seen.has(r.id))]);
   }
 
-  const summaries: Record<string, ProductRatingSummary> = {};
   for (const [productId, reviews] of grouped.entries()) {
     const summary = summarizeReviews(reviews);
     if (summary.count > 0) {

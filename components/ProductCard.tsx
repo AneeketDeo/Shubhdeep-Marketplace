@@ -28,7 +28,9 @@ export function ProductCard({ product, ratingSummary }: ProductCardProps) {
       .filter((i) => i.id === product.id)
       .reduce((sum, i) => sum + i.quantity, 0)
   );
-  const wishlistItems = useWishlistStore((state) => state.items);
+  const isInWishlistStore = useWishlistStore((state) =>
+    state.items.some((item) => item.id === product.id)
+  );
   const toggleWishlist = useWishlistStore((state) => state.toggleItem);
   const [mounted, setMounted] = useState(false);
   const [added, setAdded] = useState(false);
@@ -37,7 +39,7 @@ export function ProductCard({ product, ratingSummary }: ProductCardProps) {
     setMounted(true);
   }, []);
 
-  const isWishlisted = mounted && wishlistItems.some((item) => item.id === product.id);
+  const isWishlisted = mounted && isInWishlistStore;
   const imageUrl = product.images?.[0] || '/placeholder-product.svg';
   const hasDiscount = Boolean(product.mrp && product.mrp > product.price);
   const discountPct = hasDiscount

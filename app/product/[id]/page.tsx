@@ -24,11 +24,14 @@ export default async function ProductDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const [relatedProducts, reviews, ratingSummaries] = await Promise.all([
+  const [relatedProducts, reviews] = await Promise.all([
     getRelatedProducts(id, product.category_id),
     getReviewsForProduct(id),
-    getAllProductRatingSummaries(),
   ]);
+  const ratingSummaries =
+    relatedProducts.length > 0
+      ? await getAllProductRatingSummaries(relatedProducts.map((p) => p.id))
+      : {};
   const discountPct = getDiscountPercentage(product.price, product.mrp);
   const hasDiscount = discountPct > 0 && product.mrp;
   const ratingSummary = summarizeReviews(reviews);

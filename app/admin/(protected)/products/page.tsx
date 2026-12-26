@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AdminProductsPage() {
   const [products, categories, ratingSummaries] = await Promise.all([
-    getProducts({ includeOutOfStock: true }),
+    getProducts({ includeOutOfStock: true, includeInactive: true }),
     getCategories(),
     getAllProductRatingSummaries(),
   ]);

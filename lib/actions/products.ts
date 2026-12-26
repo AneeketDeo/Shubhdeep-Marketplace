@@ -16,6 +16,9 @@ import {
 
 async function enrichProducts(products: Product[]): Promise<Product[]> {
   if (products.length === 0) return [];
+  if (process.env.USE_COLUMN_CATALOG_ONLY === 'true') {
+    return products;
+  }
   const [variantsMap, metaMap] = await Promise.all([
     getProductVariantsMap(),
     getCatalogMetadataMap(),
@@ -69,6 +72,7 @@ export async function getProducts(filters?: {
   inStockOnly?: boolean;
   discountOnly?: boolean;
   includeOutOfStock?: boolean;
+  includeInactive?: boolean;
 }): Promise<Product[]> {
   if (!hasPublicSupabaseEnv()) return [];
   const supabase = await createClient();
@@ -114,6 +118,10 @@ export async function getProducts(filters?: {
 
   let results = await enrichProducts(data || []);
 
+  if (!filters?.includeInactive) {
+    results = results.filter((p) => p.is_active !== false);
+  }
+
   if (filters?.subcategory && filters.subcategory.trim()) {
     const subKey = filters.subcategory.trim().toLowerCase();
     results = results.filter(
@@ -139,6 +147,189 @@ export async function getProducts(filters?: {
   return results;
 }
 
+export type PaginatedProductsResult = {
+  products: Product[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  subcategories: string[];
+};
+
+const getCachedSubcategories = unstable_cache(
+  async (categoryId: string): Promise<string[]> => {
+    if (!hasPublicSupabaseEnv()) return [];
+    const supabase = createPublicClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    );
+    const { data, error } = await supabase.rpc('get_category_subcategories', {
+      p_category_id: categoryId === 'all' ? null : categoryId,
+    });
+    if (!error && Array.isArray(data)) {
+      return data
+        .map((r: { subcategory?: string }) => (r.subcategory || '').trim())
+        .filter(Boolean);
+    }
+    return [];
+  },
+  ['category-subcategories'],
+  { revalidate: 300, tags: ['products'] }
+);
+
+export async function getProductsPage(filters?: {
+  categoryId?: string;
+  subcategory?: string;
+  search?: string;
+  sortBy?: ProductSortBy;
+  minPrice?: number;
+  maxPrice?: number;
+  inStockOnly?: boolean;
+  discountOnly?: boolean;
+  page?: number;
+  pageSize?: number;
+}): Promise<PaginatedProductsResult> {
+  const pageSize = Math.max(1, Math.min(48, Math.floor(filters?.pageSize || 24)));
+  const requestedPage = Math.max(1, Math.floor(filters?.page || 1));
+
+  if (!hasPublicSupabaseEnv()) {
+    return {
+      products: [],
+      totalCount: 0,
+      page: 1,
+      pageSize,
+      totalPages: 1,
+      subcategories: [],
+    };
+  }
+
+  const catKey = filters?.categoryId && filters.categoryId !== 'all' ? filters.categoryId : 'all';
+  const subcategoriesPromise = getCachedSubcategories(catKey);
+
+  // Fast SQL pagination path when no in-memory-only sort/search is required
+  const hasSearch = Boolean(filters?.search?.trim());
+  const needsInMemoryFilterOrSort =
+    hasSearch || Boolean(filters?.discountOnly) || filters?.sortBy === 'discount_desc';
+
+  if (!needsInMemoryFilterOrSort) {
+    const supabase = await createClient();
+    let query = supabase
+      .from('products')
+      .select('*, category:categories(*)', { count: 'exact' })
+      .neq('is_active', false);
+
+    if (filters?.inStockOnly) {
+      query = query.gt('stock', 0);
+    }
+    if (catKey !== 'all') {
+      query = query.eq('category_id', catKey);
+    }
+    if (filters?.subcategory?.trim()) {
+      query = query.ilike('subcategory', filters.subcategory.trim());
+    }
+    if (filters?.minPrice !== undefined && Number.isFinite(filters.minPrice)) {
+      query = query.gte('price', filters.minPrice);
+    }
+    if (filters?.maxPrice !== undefined && Number.isFinite(filters.maxPrice)) {
+      query = query.lte('price', filters.maxPrice);
+    }
+
+    if (filters?.sortBy === 'price_asc') {
+      query = query.order('price', { ascending: true });
+    } else if (filters?.sortBy === 'price_desc') {
+      query = query.order('price', { ascending: false });
+    } else {
+      query = query.order('created_at', { ascending: false });
+    }
+
+    const from = (requestedPage - 1) * pageSize;
+    const to = from + pageSize - 1;
+    query = query.range(from, to);
+
+    const [{ data, count, error }, subcategories] = await Promise.all([
+      query,
+      subcategoriesPromise,
+    ]);
+
+    if (!error && Array.isArray(data)) {
+      const enriched = await enrichProducts(data as Product[]);
+      const totalCount = typeof count === 'number' ? count : enriched.length;
+      const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+      const derivedSubcategories =
+        subcategories.length > 0
+          ? subcategories
+          : Array.from(
+              new Set(enriched.map((p) => (p.subcategory || '').trim()).filter(Boolean))
+            ).sort((a, b) => a.localeCompare(b));
+
+      return {
+        products: enriched,
+        totalCount,
+        page: Math.min(requestedPage, totalPages),
+        pageSize,
+        totalPages,
+        subcategories: derivedSubcategories,
+      };
+    }
+  }
+
+  // Fallback path for search / discount_desc / mocked tests
+  const [allMatched, subcategories] = await Promise.all([
+    getProducts({
+      categoryId: filters?.categoryId,
+      subcategory: filters?.subcategory,
+      search: filters?.search,
+      sortBy: filters?.sortBy,
+      minPrice: filters?.minPrice,
+      maxPrice: filters?.maxPrice,
+      inStockOnly: filters?.inStockOnly,
+      discountOnly: filters?.discountOnly,
+    }),
+    subcategoriesPromise,
+  ]);
+
+  const totalCount = allMatched.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const safePage = Math.min(requestedPage, totalPages);
+  const start = (safePage - 1) * pageSize;
+  const derivedSubcategories =
+    subcategories.length > 0
+      ? subcategories
+      : Array.from(
+          new Set(allMatched.map((p) => (p.subcategory || '').trim()).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b));
+
+  return {
+    products: allMatched.slice(start, start + pageSize),
+    totalCount,
+    page: safePage,
+    pageSize,
+    totalPages,
+    subcategories: derivedSubcategories,
+  };
+}
+
+export const getCachedHomeCatalog = unstable_cache(
+  async (): Promise<Product[]> => {
+    if (!hasPublicSupabaseEnv()) return [];
+    const supabase = createPublicClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    );
+    const { data, error } = await supabase
+      .from('products')
+      .select('*, category:categories(id, name, created_at)')
+      .neq('is_active', false)
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (error) return [];
+    return enrichProducts((data || []) as unknown as Product[]);
+  },
+  ['home-catalog'],
+  { revalidate: 300, tags: ['products'] }
+);
+
 const getCachedSearchCatalog = unstable_cache(
   async (): Promise<Product[]> => {
     if (!hasPublicSupabaseEnv()) return [];
@@ -161,20 +352,55 @@ const getCachedSearchCatalog = unstable_cache(
       return [];
     }
 
-    return (data || []) as unknown as Product[];
+    const activeOnly = ((data || []) as unknown as Product[]).filter(
+      (p) => p.is_active !== false
+    );
+    return activeOnly;
   },
   ['search-catalog'],
-  { revalidate: 30, tags: ['products'] }
+  { revalidate: 300, tags: ['products'] }
 );
 
 export async function searchProductsFast(query: string, limit = 8): Promise<Product[]> {
   if (!hasPublicSupabaseEnv()) return [];
+  const trimmed = query.trim();
+
+  if (trimmed) {
+    try {
+      const supabase = createPublicClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+      );
+      if (typeof supabase.rpc === 'function') {
+        const { data, error } = await supabase.rpc('search_catalog', {
+          p_query: trimmed,
+          p_limit: limit,
+          p_offset: 0,
+        });
+        if (!error && Array.isArray(data)) {
+          return data.map((row: Record<string, unknown>) => ({
+            ...(row as unknown as Product),
+            category: row.category_name
+              ? {
+                  id: String(row.category_id || ''),
+                  name: String(row.category_name),
+                  created_at: String(row.created_at || ''),
+                }
+              : undefined,
+          }));
+        }
+      }
+    } catch {
+      // Fallback to cached catalog fuzzy search
+    }
+  }
+
   const catalog = await getCachedSearchCatalog();
   const enriched = await enrichProducts(catalog);
-  if (!query.trim()) {
+  if (!trimmed) {
     return enriched.slice(0, limit);
   }
-  return fuzzySearchProducts(enriched, query, limit);
+  return fuzzySearchProducts(enriched, trimmed, limit);
 }
 
 export const getProductById = cache(async (id: string): Promise<Product | null> => {
@@ -197,7 +423,7 @@ export const getProductById = cache(async (id: string): Promise<Product | null> 
     return null;
   }
 
-  if (!data) return null;
+  if (!data || (data as Product).is_active === false) return null;
   const enriched = await enrichProducts([data]);
   return enriched[0] || null;
 });
@@ -209,7 +435,7 @@ export async function getFeaturedProducts(): Promise<Product[]> {
     .from('products')
     .select('*, category:categories(*)')
     .order('created_at', { ascending: false })
-    .limit(8);
+    .limit(16);
 
   if (error) {
     await logAppEvent({
@@ -221,7 +447,8 @@ export async function getFeaturedProducts(): Promise<Product[]> {
     return [];
   }
 
-  return enrichProducts(data || []);
+  const active = (data || []).filter((p: Product) => p.is_active !== false).slice(0, 8);
+  return enrichProducts(active);
 }
 
 export async function getRelatedProducts(
@@ -235,7 +462,7 @@ export async function getRelatedProducts(
     .select('*, category:categories(*)')
     .eq('category_id', categoryId)
     .neq('id', productId)
-    .limit(4);
+    .limit(8);
 
   if (error) {
     await logAppEvent({
@@ -248,7 +475,8 @@ export async function getRelatedProducts(
     return [];
   }
 
-  return enrichProducts(data || []);
+  const active = (data || []).filter((p: Product) => p.is_active !== false).slice(0, 4);
+  return enrichProducts(active);
 }
 
 export async function getSuggestedAddOns(

@@ -3,8 +3,7 @@ import Image from 'next/image';
 import {
   getCategories,
   getDiscountPercentage,
-  getFeaturedProducts,
-  getProducts,
+  getCachedHomeCatalog,
 } from '@/lib/actions/products';
 import { ProductCard } from '@/components/ProductCard';
 import { OfferCountdown } from '@/components/OfferCountdown';
@@ -21,15 +20,15 @@ import {
   Star,
 } from 'lucide-react';
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 export default async function Home() {
-  const [categories, featuredProducts, allProducts, ratingSummaries] = await Promise.all([
+  const [categories, allProducts, ratingSummaries] = await Promise.all([
     getCategories(),
-    getFeaturedProducts(),
-    getProducts({ includeOutOfStock: true }),
+    getCachedHomeCatalog(),
     getAllProductRatingSummaries(),
   ]);
+  const featuredProducts = allProducts.slice(0, 8);
 
   const ratedProductsList = Object.values(ratingSummaries);
   const totalRealReviews = ratedProductsList.reduce((sum, r) => sum + r.count, 0);
@@ -172,7 +171,7 @@ export default async function Home() {
         <section className="container mx-auto px-4 py-10 sm:py-14">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 sm:mb-8">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                 Limited Time Markdown
               </span>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight mt-1">
