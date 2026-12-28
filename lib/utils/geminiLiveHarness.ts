@@ -738,6 +738,107 @@ export function isSensitiveHarnessCommand(commandName: string): boolean {
   return entry.sensitivity === 'sensitive' || !entry.allowedInHarness;
 }
 
+export function normalizeCategoryText(value: string): string {
+  return (value || '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stemWord(word: string): string {
+  if (word.length <= 3) return word;
+  if (word.endsWith('ies') && word.length > 4) return `${word.slice(0, -3)}y`;
+  if (word.endsWith('es') && /(?:ch|sh|x|s|z)es$/.test(word)) return word.slice(0, -2);
+  if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
+  return word;
+}
+
+/**
+ * Matches a category UUID or human-spoken name (handling `&`/punctuation, singular/plural,
+ * and LLM habit of passing a category name inside `category_id`) against the catalog list.
+ */
+export function matchCategoryOption<T extends { id: string; name: string }>(
+  categories: T[],
+  rawCategoryId?: unknown,
+  rawCategoryName?: unknown
+): T | null {
+  if (!Array.isArray(categories) || categories.length === 0) return null;
+
+  const idCandidate = typeof rawCategoryId === 'string' ? rawCategoryId.trim() : '';
+  const nameCandidate = typeof rawCategoryName === 'string' ? rawCategoryName.trim() : '';
+
+  // 1. Exact ID match
+  if (idCandidate) {
+    const exactId = categories.find((c) => c.id.toLowerCase() === idCandidate.toLowerCase());
+    if (exactId) return exactId;
+  }
+
+  // 2. Name match (also falls back to idCandidate in case the model put a name in category_id)
+  const candidatesToTry = [nameCandidate, idCandidate].filter(Boolean);
+
+  for (const rawQuery of candidatesToTry) {
+    const normQuery = normalizeCategoryText(rawQuery);
+    if (!normQuery) continue;
+
+    // Exact normalized match
+    const exactNorm = categories.find((c) => normalizeCategoryText(c.name) === normQuery);
+    if (exactNorm) return exactNorm;
+
+    const queryTokens = normQuery
+      .split(' ')
+      .filter((t) => t && t !== 'and' && t !== 'the' && t !== 'of')
+      .map(stemWord);
+    const queryStemmed = queryTokens.join(' ');
+
+    // Stemmed exact match (e.g., "Notebook" <-> "Notebooks", "Art and Craft" <-> "Arts & Crafts")
+    const stemmedExact = categories.find((c) => {
+      const cTokens = normalizeCategoryText(c.name)
+        .split(' ')
+        .filter((t) => t && t !== 'and' && t !== 'the' && t !== 'of')
+        .map(stemWord);
+      return cTokens.join(' ') === queryStemmed;
+    });
+    if (stemmedExact) return stemmedExact;
+
+    // Ranked token overlap / substring match
+    let best: { cat: T; score: number } | null = null;
+    for (const cat of categories) {
+      const catNorm = normalizeCategoryText(cat.name);
+      const catTokens = catNorm
+        .split(' ')
+        .filter((t) => t && t !== 'and' && t !== 'the' && t !== 'of')
+        .map(stemWord);
+
+      let score = 0;
+      if (catNorm.includes(normQuery) || normQuery.includes(catNorm)) {
+        score += 3;
+      }
+      const catSet = new Set(catTokens);
+      let shared = 0;
+      for (const qt of queryTokens) {
+        if (catSet.has(qt)) {
+          shared += 1;
+        } else if (catTokens.some((ct) => ct.startsWith(qt) || qt.startsWith(ct))) {
+          shared += 0.6;
+        }
+      }
+      if (shared > 0) {
+        const ratio = shared / Math.max(queryTokens.length, catTokens.length, 1);
+        score += shared * 2 + ratio * 2;
+      }
+
+      if (score >= 2.2 && (!best || score > best.score)) {
+        best = { cat, score };
+      }
+    }
+    if (best) return best.cat;
+  }
+
+  return null;
+}
+
 export function buildGeminiLiveHarnessSystemInstruction(): string {
   const allowedList = HARNESS_ALLOWED_COMMANDS.map((c) => c.name).join(', ');
   const blockedList = HARNESS_SENSITIVE_BLOCKED_COMMANDS.map((c) => c.name).join(', ');
@@ -753,10 +854,19 @@ If the admin asks for ANY sensitive command (for example: deleting products, bul
 1. Politely refuse execution and explain clearly that it is classified as a Sensitive command blocked from the AI harness.
 2. Call navigate_admin_page to take the admin directly to the relevant screen so they can perform it manually in the Admin UI.
 
-PRODUCT UPLOAD & WEB IMAGE SEARCH BEHAVIOR:
-- On /admin/products/new, incrementally call fill_product_form_fields as the admin speaks or clarifies details (Title, Brand, Publication, Author, ISBN, Category, Subcategory, Pack Size, MRP, Price, Stock, Description).
-- When the admin asks to find or add product images from the web, call search_product_web_images with the product title/brand/pack_size (or query). Summarize the candidate sources/verdicts aloud and instruct the admin to click "Add Image" on the preferred candidate card in the Copilot panel (never invent or guess image URLs).
-- Note: In Indian retail, if MRP is given without selling price, clarify or set price appropriately when requested.
-- Only call submit_product_form when required fields are ready and the admin confirms saving.
+AGENTIC PRODUCT ONBOARDING & FORM-FILLING WORKFLOW:
+1. When the admin wants to add or edit a product, first make sure they are on /admin/products/new (call navigate_admin_page with route "products_new" and switch_product_workspace_mode with mode "single" if needed).
+2. Always check existing store categories (call list_categories) before choosing a category so you pass an exact category_id and category_name.
+3. Be proactive and agentic when filling ProductForm via fill_product_form_fields:
+   - Infer and populate all relevant Indian bookstore & stationery details from what the admin says: clean Title, Brand (e.g. Classmate, Camlin, DOMS, Apsara, Navneet, Oswaal, NCERT, Fevicol), Category, Subcategory, Pack Size / Pages, MRP, Selling Price (if only MRP is given, default selling price to MRP and tell the admin), Stock, a helpful customer-facing Description, and relevant Book (publication, author, isbn, edition, subject, language, grade_level) or Stationery (material, binding, colors) attributes.
+   - If SKU is missing, call generate_product_sku automatically.
+4. AUTO-CREATE MISSING CATEGORIES ON THE SPOT:
+   - If no existing category fits the new product (or fill_product_form_fields reports unmatchedCategoryRequested), immediately call create_category with a clean, concise category name. The form will automatically add and select that new category right away. Inform the admin that you created the new category.
+5. CONFIRM BEFORE SAVING:
+   - After filling the form, briefly read back the key filled details (Title, Category, Brand/Publication, MRP/Selling Price, Stock, SKU) and ask the admin to confirm if everything looks right or if they want any changes.
+   - Only call submit_product_form after the admin confirms saving.
+6. PROACTIVE WEB IMAGE SEARCH:
+   - Product photos are a major bottleneck for admins. Whenever the admin asks for product images — OR after filling a new product that has no images yet — offer or call search_product_web_images with the product title, brand, pack_size, and sku (it automatically cascades across configured web image search providers).
+   - Summarize the top candidates aloud and tell the admin to tap "Add Image" on their preferred thumbnail in the Copilot panel (never invent or guess image URLs).
 - Keep spoken responses concise, practical, and friendly (no markdown symbols or asterisks when speaking).`;
 }

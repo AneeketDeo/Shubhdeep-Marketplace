@@ -12,6 +12,7 @@ import { createProduct, updateProduct } from '@/lib/actions/admin';
 import { processProductImageInBrowser } from '@/lib/utils/productImageProcessor';
 import { useAppAuth } from '@/components/Providers';
 import { useAdminHarness } from '@/components/AdminHarnessProvider';
+import { matchCategoryOption } from '@/lib/utils/geminiLiveHarness';
 import { VoiceProductAssistant } from '@/components/VoiceProductAssistant';
 import { ExtractedProductFields } from '@/lib/utils/voiceProductAi';
 import {
@@ -83,6 +84,20 @@ export function ProductForm({
   const [images, setImages] = useState<string[]>(product?.images || []);
   const imagesRef = useRef<string[]>(images);
   imagesRef.current = images;
+  const [availableCategories, setAvailableCategories] = useState<Category[]>(categories);
+  const availableCategoriesRef = useRef<Category[]>(availableCategories);
+  availableCategoriesRef.current = availableCategories;
+
+  useEffect(() => {
+    setAvailableCategories((prev) => {
+      const merged = new Map<string, Category>();
+      for (const c of categories) merged.set(c.id, c);
+      for (const c of prev) {
+        if (!merged.has(c.id)) merged.set(c.id, c);
+      }
+      return Array.from(merged.values());
+    });
+  }, [categories]);
   const [uploading, setUploading] = useState(false);
   const [replaceExistingImages, setReplaceExistingImages] = useState(false);
   const [imageNotices, setImageNotices] = useState<Array<{ type: 'warning' | 'error'; text: string }>>([]);
@@ -165,12 +180,12 @@ export function ProductForm({
   const watchedPrice = watch('price');
   const watchedMrp = watch('mrp');
   const watchedCategoryId = watch('category_id');
-  const selectedCategory = categories.find((c) => c.id === watchedCategoryId);
+  const selectedCategory = availableCategories.find((c) => c.id === watchedCategoryId);
   const suggestedSubcategories = getSuggestedSubcategories(selectedCategory?.name);
 
   const categoryNameById = useMemo(
-    () => new Map(categories.map((c) => [c.id, c.name])),
-    [categories]
+    () => new Map(availableCategories.map((c) => [c.id, c.name])),
+    [availableCategories]
   );
 
   const autofillSuggestions = useMemo(() => {
@@ -427,7 +442,14 @@ export function ProductForm({
     }
   };
 
-  const applyLiveOrVoicePatch = (raw: Record<string, unknown>): string[] => {
+  const applyLiveOrVoicePatch = (
+    raw: Record<string, unknown>
+  ): {
+    updatedFields: string[];
+    selectedCategory: { id: string; name: string } | null;
+    unmatchedCategoryRequested?: string;
+    availableCategories: Array<{ id: string; name: string }>;
+  } => {
     const updatedFields: string[] = [];
     const replaceEmptyOnly = Boolean(raw.replaceEmptyOnly);
 
@@ -485,20 +507,22 @@ export function ProductForm({
       }
     }
 
-    let resolvedCategoryId = typeof raw.category_id === 'string' ? raw.category_id.trim() : '';
-    if (!resolvedCategoryId && typeof raw.category_name === 'string' && raw.category_name.trim()) {
-      const needle = raw.category_name.trim().toLowerCase();
-      const matched = categories.find(
-        (c) =>
-          c.name.toLowerCase() === needle ||
-          c.name.toLowerCase().includes(needle) ||
-          needle.includes(c.name.toLowerCase())
-      );
-      if (matched) resolvedCategoryId = matched.id;
-    }
-    if (resolvedCategoryId && (!replaceEmptyOnly || !watch('category_id'))) {
-      setValue('category_id', resolvedCategoryId, { shouldValidate: true, shouldDirty: true });
+    const requestedCategoryLabel =
+      (typeof raw.category_name === 'string' && raw.category_name.trim()) ||
+      (typeof raw.category_id === 'string' && raw.category_id.trim()) ||
+      '';
+    const matchedCategory = matchCategoryOption(
+      availableCategoriesRef.current,
+      raw.category_id,
+      raw.category_name
+    );
+    let unmatchedCategoryRequested: string | undefined;
+
+    if (matchedCategory && (!replaceEmptyOnly || !watch('category_id'))) {
+      setValue('category_id', matchedCategory.id, { shouldValidate: true, shouldDirty: true });
       updatedFields.push('category_id');
+    } else if (requestedCategoryLabel) {
+      unmatchedCategoryRequested = requestedCategoryLabel;
     }
 
     const variantUpdates = [
@@ -522,7 +546,19 @@ export function ProductForm({
       }
     }
 
-    return updatedFields;
+    const currentCatId = matchedCategory?.id || watch('category_id');
+    const resolvedCat =
+      availableCategoriesRef.current.find((c) => c.id === currentCatId) || null;
+
+    return {
+      updatedFields,
+      selectedCategory: resolvedCat ? { id: resolvedCat.id, name: resolvedCat.name } : null,
+      ...(unmatchedCategoryRequested ? { unmatchedCategoryRequested } : {}),
+      availableCategories: availableCategoriesRef.current.map((c) => ({
+        id: c.id,
+        name: c.name,
+      })),
+    };
   };
 
   const applyVoiceFields = (fields: ExtractedProductFields) => {
@@ -544,11 +580,30 @@ export function ProductForm({
     if (!harness) return;
     harness.registerProductFormBridge({
       fillFields: (fields) => {
-        const updatedFields = bridgeActionsRef.current.fillFields(fields);
-        if (updatedFields.length > 0) {
-          showToast(`Gemini 4 Live updated ${updatedFields.length} field(s).`, { type: 'info' });
+        const res = bridgeActionsRef.current.fillFields(fields);
+        if (res.updatedFields.length > 0) {
+          showToast(`Gemini 4 Live updated ${res.updatedFields.length} field(s).`, { type: 'info' });
         }
-        return { updatedFields };
+        return res;
+      },
+      syncCategoryOption: (cat: { id: string; name: string }, selectNow = true) => {
+        const nextCat: Category = {
+          id: cat.id,
+          name: cat.name,
+          created_at: new Date().toISOString(),
+        };
+        setAvailableCategories((prev) => {
+          if (prev.some((c) => c.id === nextCat.id)) return prev;
+          return [...prev, nextCat];
+        });
+        if (!availableCategoriesRef.current.some((c) => c.id === nextCat.id)) {
+          availableCategoriesRef.current = [...availableCategoriesRef.current, nextCat];
+        }
+        if (selectNow) {
+          setValue('category_id', nextCat.id, { shouldValidate: true, shouldDirty: true });
+          showToast(`Created & selected category "${nextCat.name}".`, { type: 'success' });
+        }
+        return { synced: true, selected: selectNow, category: nextCat };
       },
       triggerAutofill: (query) => {
         const matches = findAutofillProductMatches(query, existingProducts, 1);
@@ -585,7 +640,7 @@ export function ProductForm({
     return () => {
       harness.registerProductFormBridge(null);
     };
-  }, [existingProducts, harness, showToast, watch]);
+  }, [existingProducts, harness, setValue, showToast, watch]);
 
   const parsedColors = enableVariants ? parseVariantListInput(colorsInput) : [];
   const parsedSizes = enableVariants ? parseVariantListInput(sizesInput) : [];
@@ -845,10 +900,17 @@ export function ProductForm({
             <label className="block text-sm font-medium mb-1 text-gray-900">Category</label>
             <select
               {...register('category_id')}
+              value={watchedCategoryId || ''}
+              onChange={(e) =>
+                setValue('category_id', e.target.value, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                })
+              }
               className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 bg-white"
             >
               <option value="">Select a category</option>
-              {categories.map((category) => (
+              {availableCategories.map((category) => (
                 <option key={category.id} value={category.id}>
                   {category.name}
                 </option>

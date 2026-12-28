@@ -533,7 +533,12 @@ export async function bulkCreateProducts(
 
 export async function createCategory(
   name: string
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{
+  success: boolean;
+  category?: { id: string; name: string };
+  alreadyExisted?: boolean;
+  error?: string;
+}> {
   try {
     await assertAdmin();
   } catch (err: any) {
@@ -546,14 +551,56 @@ export async function createCategory(
   }
 
   const adminSupabase = createAdminClient();
-  const { error } = await adminSupabase.from('categories').insert({ name: trimmed });
+
+  // Check for existing category (case-insensitive) to avoid duplicate errors during agentic creation
+  try {
+    const catTable = adminSupabase.from('categories');
+    if (catTable && typeof catTable.select === 'function') {
+      const { data: existingRows } = await catTable.select('id, name');
+      if (Array.isArray(existingRows)) {
+        const hit = existingRows.find(
+          (c: { id?: string; name?: string }) =>
+            typeof c?.name === 'string' &&
+            c.name.trim().toLowerCase() === trimmed.toLowerCase()
+        );
+        if (hit?.id && hit?.name) {
+          return {
+            success: true,
+            category: { id: String(hit.id), name: String(hit.name) },
+            alreadyExisted: true,
+          };
+        }
+      }
+    }
+  } catch {
+    // Non-blocking when mocked
+  }
+
+  const insertBuilder = adminSupabase.from('categories').insert({ name: trimmed });
+  let createdRow: { id?: string; name?: string } | null = null;
+  let error: { message: string } | null = null;
+
+  if (insertBuilder && typeof (insertBuilder as any).select === 'function') {
+    const res = await (insertBuilder as any).select('id, name').single();
+    createdRow = res.data || null;
+    error = res.error || null;
+  } else {
+    const res = await insertBuilder;
+    error = (res as any)?.error || null;
+  }
 
   if (error) {
     return { success: false, error: error.message };
   }
 
   revalidateStoreAndAdmin();
-  return { success: true };
+  return {
+    success: true,
+    category:
+      createdRow?.id && createdRow?.name
+        ? { id: String(createdRow.id), name: String(createdRow.name) }
+        : undefined,
+  };
 }
 
 export async function updateCategory(

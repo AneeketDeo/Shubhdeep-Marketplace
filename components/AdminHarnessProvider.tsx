@@ -49,10 +49,20 @@ export type ProductWorkspaceBridge = {
 };
 
 export type ProductFormBridge = {
-  fillFields: (fields: Record<string, unknown>) => { updatedFields: string[]; warnings?: string[] };
+  fillFields: (fields: Record<string, unknown>) => {
+    updatedFields: string[];
+    selectedCategory?: { id: string; name: string } | null;
+    unmatchedCategoryRequested?: string;
+    availableCategories?: Array<{ id: string; name: string }>;
+    warnings?: string[];
+  };
   triggerAutofill: (query: string) => { matchedTitle?: string | null; message: string };
   generateSku: () => { sku: string };
   addImageUrl?: (publicUrl: string) => { added: boolean; count: number };
+  syncCategoryOption?: (
+    category: { id: string; name: string },
+    selectNow?: boolean
+  ) => { synced: boolean; selected: boolean; category: { id: string; name: string } };
   submitForm: () => { submitted: boolean; message: string };
 };
 
@@ -343,13 +353,34 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
           ? (payload.result as Record<string, unknown>)
           : null;
 
+      if (fnName === 'create_category' && resPayload) {
+        const createdCat = resPayload.category as { id?: string; name?: string } | null | undefined;
+        if (createdCat?.id && createdCat?.name && productFormBridgeRef.current?.syncCategoryOption) {
+          productFormBridgeRef.current.syncCategoryOption(
+            { id: createdCat.id, name: createdCat.name },
+            true
+          );
+        }
+        appendEvent({
+          kind: 'tool',
+          title: resPayload.alreadyExisted
+            ? `Selected Existing Category: ${String(resPayload.name || '')}`
+            : `Created & Selected Category: ${String(resPayload.name || '')}`,
+        });
+        return payload;
+      }
+
       if (fnName === 'search_product_web_images' && resPayload) {
         const rawCandidates = Array.isArray(resPayload.candidates)
           ? (resPayload.candidates as HarnessWebImageCandidate[])
           : [];
+        const providerBadge =
+          typeof resPayload.providerUsed === 'string' && resPayload.providerUsed
+            ? ` via ${resPayload.providerUsed}`
+            : '';
         appendEvent({
           kind: 'tool',
-          title: `Web Image Search (${rawCandidates.length} found)`,
+          title: `Web Image Search (${rawCandidates.length} found${providerBadge})`,
           detail:
             typeof resPayload.visionSummary === 'string'
               ? resPayload.visionSummary

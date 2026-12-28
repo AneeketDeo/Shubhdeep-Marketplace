@@ -20,10 +20,10 @@ import {
 } from '@/lib/utils/webImageSearchTypes';
 import {
   buildProductImageSearchQuery,
+  createCascadingImageSearchProvider,
   ImageSearchProvider,
   SearchProviderRateLimitError,
   selectStratifiedTrialProducts,
-  SerperImageSearchProvider,
 } from '@/lib/utils/webImageSearchProvider';
 import { vetWebImageCandidates } from '@/lib/utils/webImageVisionVetter';
 
@@ -258,7 +258,7 @@ export async function processSingleWebSearchStepAdmin(params: {
   body: Record<string, unknown>;
 }> {
   const adminSupabase = createAdminClient();
-  const provider = params.searchProvider ?? new SerperImageSearchProvider();
+  const provider = params.searchProvider ?? createCascadingImageSearchProvider();
 
   await adminSupabase.rpc('release_stale_web_image_search_claims', { p_run_id: params.runId });
 
@@ -472,6 +472,7 @@ export async function processSingleWebSearchStepAdmin(params: {
         itemId: targetItem.id,
         productId: targetItem.product_id,
         queryUsed: queryToRun,
+        providerUsed: provider.lastUsedProvider || provider.name,
         candidatesCount: vetted.candidates.length,
         visionStatus: vetted.visionStatus,
         aiAttemptsMade: vetted.aiAttemptsMade,

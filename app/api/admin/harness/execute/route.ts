@@ -17,14 +17,15 @@ import {
   HARNESS_ALLOWED_COMMANDS,
   HARNESS_SENSITIVE_BLOCKED_COMMANDS,
   isSensitiveHarnessCommand,
+  matchCategoryOption,
 } from '@/lib/utils/geminiLiveHarness';
 import { logAppEvent, readApplicationLogs } from '@/lib/utils/logger';
 import { sanitizeCatalogMetadata } from '@/lib/utils/productMetadata';
-import { isConfiguredApiKey } from '@/lib/utils/voiceProductAi';
 import {
   buildProductImageSearchQuery,
+  createCascadingImageSearchProvider,
+  NoWebImageSearchProviderError,
   SearchProviderRateLimitError,
-  SerperImageSearchProvider,
 } from '@/lib/utils/webImageSearchProvider';
 import { vetWebImageCandidates } from '@/lib/utils/webImageVisionVetter';
 
@@ -382,20 +383,12 @@ export async function POST(req: NextRequest) {
           );
         }
         const categories = await getCategories();
-        let resolvedCatId = parsed.data.category_id || '';
-        if (!resolvedCatId && parsed.data.category_name) {
-          const needle = parsed.data.category_name.trim().toLowerCase();
-          const hit = categories.find(
-            (c) =>
-              c.name.toLowerCase() === needle ||
-              c.name.toLowerCase().includes(needle) ||
-              needle.includes(c.name.toLowerCase())
-          );
-          if (hit) resolvedCatId = hit.id;
-        }
-        if (!resolvedCatId && categories[0]?.id) {
-          resolvedCatId = categories[0].id;
-        }
+        const matchedCat = matchCategoryOption(
+          categories,
+          parsed.data.category_id,
+          parsed.data.category_name
+        );
+        const resolvedCatId = matchedCat?.id || categories[0]?.id || '';
         if (!resolvedCatId) {
           return NextResponse.json({ ok: false, error: 'No category available.' }, { status: 400 });
         }
@@ -477,7 +470,13 @@ export async function POST(req: NextRequest) {
         if (!catRes.success) {
           return NextResponse.json({ ok: false, error: catRes.error }, { status: 400 });
         }
-        result = { created: true, name: parsed.data.name };
+        result = {
+          created: !catRes.alreadyExisted,
+          alreadyExisted: Boolean(catRes.alreadyExisted),
+          id: catRes.category?.id || null,
+          name: catRes.category?.name || parsed.data.name,
+          category: catRes.category || null,
+        };
         break;
       }
 
@@ -529,13 +528,13 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        const serperKey = (process.env.SERPER_API_KEY || '').trim();
-        if (!isConfiguredApiKey(serperKey)) {
+        const provider = createCascadingImageSearchProvider();
+        if (provider.configuredProviderNames.length === 0) {
           return NextResponse.json(
             {
               ok: false,
               error:
-                'SERPER_API_KEY is not configured on this server environment. Enable SERPER_API_KEY for Preview/Production to run web image search.',
+                'No web image search provider is configured. Set SERPER_API_KEY, TAVILY_API_KEY, or BRAVE_SEARCH_API_KEY in server environment variables.',
             },
             { status: 503 }
           );
@@ -583,7 +582,6 @@ export async function POST(req: NextRequest) {
         }
 
         try {
-          const provider = new SerperImageSearchProvider(serperKey);
           const rawCandidates = await provider.searchImages(effectiveQuery, 10);
           let aiRemaining = 3;
           const vetted = await vetWebImageCandidates({
@@ -604,6 +602,8 @@ export async function POST(req: NextRequest) {
 
           result = {
             queryUsed: effectiveQuery,
+            providerUsed: provider.lastUsedProvider || provider.configuredProviderNames[0] || 'cascade',
+            providersConfigured: provider.configuredProviderNames,
             productId: targetProd?.id || null,
             productTitle: targetProd?.title || effectiveTitle || effectiveQuery,
             visionStatus: vetted.visionStatus,
@@ -623,6 +623,9 @@ export async function POST(req: NextRequest) {
             rejectedCount: vetted.rejectedCandidates.length,
           };
         } catch (searchErr) {
+          if (searchErr instanceof NoWebImageSearchProviderError) {
+            return NextResponse.json({ ok: false, error: searchErr.message }, { status: 503 });
+          }
           if (searchErr instanceof SearchProviderRateLimitError) {
             return NextResponse.json(
               { ok: false, error: searchErr.message },

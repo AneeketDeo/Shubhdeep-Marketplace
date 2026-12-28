@@ -1,4 +1,5 @@
 import { AdminCatalogImageProduct } from '@/lib/actions/productImages';
+import { isConfiguredApiKey } from '@/lib/utils/voiceProductAi';
 
 export type CohortStratum = 'brand_and_sku' | 'brand_only' | 'sku_only' | 'title_only';
 
@@ -19,7 +20,17 @@ export type RawWebImageCandidate = {
 
 export interface ImageSearchProvider {
   readonly name: string;
+  readonly lastUsedProvider?: string | null;
   searchImages(query: string, numResults?: number): Promise<RawWebImageCandidate[]>;
+}
+
+export class NoWebImageSearchProviderError extends Error {
+  constructor(
+    message = 'No web image search provider is configured. Set SERPER_API_KEY, TAVILY_API_KEY, or BRAVE_SEARCH_API_KEY in server environment variables.'
+  ) {
+    super(message);
+    this.name = 'NoWebImageSearchProviderError';
+  }
 }
 
 export class SearchProviderRateLimitError extends Error {
@@ -422,6 +433,340 @@ export class SerperImageSearchProvider implements ImageSearchProvider {
       clearTimeout(timer);
     }
   }
+}
+
+export class TavilyImageSearchProvider implements ImageSearchProvider {
+  readonly name = 'tavily';
+  private readonly apiKey: string;
+
+  constructor(apiKey = process.env.TAVILY_API_KEY || '') {
+    this.apiKey = apiKey.trim();
+  }
+
+  async searchImages(query: string, numResults = 10): Promise<RawWebImageCandidate[]> {
+    if (!isConfiguredApiKey(this.apiKey)) {
+      throw new Error('TAVILY_API_KEY is not configured on the server.');
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+
+    try {
+      const res = await fetch('https://api.tavily.com/search', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          query,
+          search_depth: 'basic',
+          include_images: true,
+          include_image_descriptions: true,
+          max_results: Math.min(10, Math.max(5, numResults)),
+        }),
+      });
+
+      if (res.status === 429) {
+        const retryHeader = Number(res.headers.get('retry-after') || '20');
+        throw new SearchProviderRateLimitError(
+          'Tavily rate limit reached.',
+          Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : 20
+        );
+      }
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new Error(`Tavily returned HTTP ${res.status}: ${errBody.slice(0, 180)}`);
+      }
+
+      const data = (await res.json()) as {
+        images?: Array<string | { url?: string; description?: string }>;
+        results?: Array<{
+          url?: string;
+          title?: string;
+          images?: string[];
+        }>;
+      };
+
+      const seen = new Set<string>();
+      const normalized: RawWebImageCandidate[] = [];
+      let pos = 0;
+
+      const pushImage = (rawUrl: string, sourcePageUrl: string, title: string) => {
+        const imageUrl = (rawUrl || '').trim();
+        if (!imageUrl.startsWith('https://')) return;
+        if (seen.has(imageUrl)) return;
+        seen.add(imageUrl);
+        pos += 1;
+        const pageUrl = sourcePageUrl.startsWith('http') ? sourcePageUrl : imageUrl;
+        const scored = scoreDomainAuthority(pageUrl, imageUrl);
+        normalized.push({
+          imageUrl,
+          sourcePageUrl: pageUrl,
+          domain: scored.domain,
+          title: (title || '').trim(),
+          width: null,
+          height: null,
+          position: pos,
+          authorityTier: scored.authorityTier,
+          authorityScore: scored.authorityScore,
+          isWatermarkedStockDomain: scored.isWatermarkedStockDomain,
+        });
+      };
+
+      // Top-level query-ranked images (with optional descriptions)
+      const topImages = Array.isArray(data.images) ? data.images : [];
+      for (const item of topImages) {
+        if (typeof item === 'string') {
+          pushImage(item, item, query);
+        } else if (item && typeof item === 'object' && typeof item.url === 'string') {
+          pushImage(item.url, item.url, item.description || query);
+        }
+      }
+
+      // Per-result source-linked images
+      const results = Array.isArray(data.results) ? data.results : [];
+      for (const result of results) {
+        const pageUrl = typeof result.url === 'string' ? result.url.trim() : '';
+        const title = typeof result.title === 'string' ? result.title.trim() : query;
+        if (Array.isArray(result.images)) {
+          for (const imgUrl of result.images) {
+            if (typeof imgUrl === 'string') {
+              pushImage(imgUrl, pageUrl || imgUrl, title);
+            }
+          }
+        }
+      }
+
+      return normalized.slice(0, Math.max(4, numResults));
+    } catch (err: unknown) {
+      if (err instanceof SearchProviderRateLimitError) throw err;
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new Error('Tavily image search request timed out.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+export class BraveImageSearchProvider implements ImageSearchProvider {
+  readonly name = 'brave';
+  private readonly apiKey: string;
+
+  constructor(apiKey = process.env.BRAVE_SEARCH_API_KEY || '') {
+    this.apiKey = apiKey.trim();
+  }
+
+  async searchImages(query: string, numResults = 10): Promise<RawWebImageCandidate[]> {
+    if (!isConfiguredApiKey(this.apiKey)) {
+      throw new Error('BRAVE_SEARCH_API_KEY is not configured on the server.');
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+
+    try {
+      const count = Math.min(20, Math.max(4, numResults));
+      const url = `https://api.search.brave.com/res/v1/images/search?q=${encodeURIComponent(
+        query
+      )}&count=${count}&safesearch=strict&country=in`;
+
+      const res = await fetch(url, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          'X-Subscription-Token': this.apiKey,
+        },
+      });
+
+      if (res.status === 429) {
+        const retryHeader = Number(res.headers.get('retry-after') || '20');
+        throw new SearchProviderRateLimitError(
+          'Brave Search rate limit reached.',
+          Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : 20
+        );
+      }
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new Error(`Brave Search returned HTTP ${res.status}: ${errBody.slice(0, 180)}`);
+      }
+
+      const data = (await res.json()) as {
+        results?: Array<{
+          title?: string;
+          url?: string;
+          source?: string;
+          properties?: {
+            url?: string;
+            width?: number;
+            height?: number;
+          };
+          thumbnail?: {
+            src?: string;
+          };
+        }>;
+      };
+
+      const rawList = Array.isArray(data.results) ? data.results : [];
+      const seen = new Set<string>();
+      const normalized: RawWebImageCandidate[] = [];
+
+      for (let i = 0; i < rawList.length; i++) {
+        const entry = rawList[i];
+        const imageUrl = (
+          entry.properties?.url ||
+          entry.thumbnail?.src ||
+          ''
+        ).trim();
+        if (!imageUrl.startsWith('https://')) continue;
+        if (seen.has(imageUrl)) continue;
+        seen.add(imageUrl);
+
+        const sourcePageUrl =
+          typeof entry.url === 'string' && entry.url.trim().startsWith('http')
+            ? entry.url.trim()
+            : imageUrl;
+        const width =
+          typeof entry.properties?.width === 'number' && Number.isFinite(entry.properties.width)
+            ? Math.round(entry.properties.width)
+            : null;
+        const height =
+          typeof entry.properties?.height === 'number' && Number.isFinite(entry.properties.height)
+            ? Math.round(entry.properties.height)
+            : null;
+
+        if (width !== null && height !== null && Math.max(width, height) < 250) {
+          continue;
+        }
+
+        const scored = scoreDomainAuthority(sourcePageUrl, imageUrl);
+        normalized.push({
+          imageUrl,
+          sourcePageUrl,
+          domain: scored.domain || (entry.source || '').toLowerCase(),
+          title: typeof entry.title === 'string' ? entry.title.trim() : '',
+          width,
+          height,
+          position: i + 1,
+          authorityTier: scored.authorityTier,
+          authorityScore: scored.authorityScore,
+          isWatermarkedStockDomain: scored.isWatermarkedStockDomain,
+        });
+      }
+
+      return normalized;
+    } catch (err: unknown) {
+      if (err instanceof SearchProviderRateLimitError) throw err;
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new Error('Brave Search image request timed out.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+export class CascadingImageSearchProvider implements ImageSearchProvider {
+  readonly name = 'cascade';
+  private readonly providers: ImageSearchProvider[];
+  private _lastUsedProvider: string | null = null;
+
+  constructor(providers: ImageSearchProvider[]) {
+    this.providers = providers;
+  }
+
+  get lastUsedProvider(): string | null {
+    return this._lastUsedProvider;
+  }
+
+  get configuredProviderNames(): string[] {
+    return this.providers.map((p) => p.name);
+  }
+
+  async searchImages(query: string, numResults = 10): Promise<RawWebImageCandidate[]> {
+    if (this.providers.length === 0) {
+      throw new NoWebImageSearchProviderError();
+    }
+
+    const errors: string[] = [];
+    let rateLimitErr: SearchProviderRateLimitError | null = null;
+    let hadNonRateLimitSuccessEmpty = false;
+
+    for (const provider of this.providers) {
+      try {
+        const results = await provider.searchImages(query, numResults);
+        if (results.length > 0) {
+          this._lastUsedProvider = provider.name;
+          return results;
+        }
+        hadNonRateLimitSuccessEmpty = true;
+        errors.push(`${provider.name}: returned 0 usable images`);
+      } catch (err: unknown) {
+        if (err instanceof SearchProviderRateLimitError) {
+          rateLimitErr = err;
+          errors.push(`${provider.name}: ${err.message}`);
+          continue;
+        }
+        const msg = err instanceof Error ? err.message : String(err || 'unknown error');
+        errors.push(`${provider.name}: ${msg}`);
+      }
+    }
+
+    if (hadNonRateLimitSuccessEmpty && !rateLimitErr) {
+      return [];
+    }
+    if (rateLimitErr && errors.length === this.providers.length && !hadNonRateLimitSuccessEmpty) {
+      throw new SearchProviderRateLimitError(
+        `All configured image search providers hit rate limits (${errors.join(' | ')}).`,
+        rateLimitErr.retryAfterSeconds
+      );
+    }
+    throw new Error(`All configured web image search providers failed: ${errors.join(' | ')}`);
+  }
+}
+
+export type SupportedImageSearchProviderKey = 'serper' | 'tavily' | 'brave';
+
+export function getConfiguredImageSearchProviders(): ImageSearchProvider[] {
+  const rawOrder = (process.env.WEB_IMAGE_SEARCH_PROVIDERS || 'serper,tavily,brave')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  const seen = new Set<string>();
+  const order: SupportedImageSearchProviderKey[] = [];
+  for (const key of rawOrder) {
+    if ((key === 'serper' || key === 'tavily' || key === 'brave') && !seen.has(key)) {
+      seen.add(key);
+      order.push(key);
+    }
+  }
+  if (order.length === 0) {
+    order.push('serper', 'tavily', 'brave');
+  }
+
+  const providers: ImageSearchProvider[] = [];
+  for (const key of order) {
+    if (key === 'serper' && isConfiguredApiKey(process.env.SERPER_API_KEY)) {
+      providers.push(new SerperImageSearchProvider(process.env.SERPER_API_KEY));
+    } else if (key === 'tavily' && isConfiguredApiKey(process.env.TAVILY_API_KEY)) {
+      providers.push(new TavilyImageSearchProvider(process.env.TAVILY_API_KEY));
+    } else if (key === 'brave' && isConfiguredApiKey(process.env.BRAVE_SEARCH_API_KEY)) {
+      providers.push(new BraveImageSearchProvider(process.env.BRAVE_SEARCH_API_KEY));
+    }
+  }
+  return providers;
+}
+
+export function createCascadingImageSearchProvider(): CascadingImageSearchProvider {
+  return new CascadingImageSearchProvider(getConfiguredImageSearchProviders());
 }
 
 export function rankRawWebCandidates(

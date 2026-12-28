@@ -9,7 +9,13 @@ import {
   HARNESS_COMMAND_CATALOG,
   HARNESS_SENSITIVE_BLOCKED_COMMANDS,
   isSensitiveHarnessCommand,
+  matchCategoryOption,
 } from '@/lib/utils/geminiLiveHarness';
+import {
+  CascadingImageSearchProvider,
+  NoWebImageSearchProviderError,
+  SearchProviderRateLimitError,
+} from '@/lib/utils/webImageSearchProvider';
 import {
   arrayBufferToBase64,
   base64ToUint8Array,
@@ -400,24 +406,28 @@ describe('Gemini 4 Live Harness API routes: auth, ephemeral token isolation, and
       const orig = await importOriginal<typeof import('@/lib/utils/webImageSearchProvider')>();
       return {
         ...orig,
-        SerperImageSearchProvider: class {
-          async searchImages() {
-            return [
-              {
-                imageUrl: 'https://camlin.com/marker.jpg',
-                sourcePageUrl: 'https://camlin.com/product',
-                domain: 'camlin.com',
-                title: 'Camlin White Board Marker Black',
-                width: 800,
-                height: 800,
-                position: 1,
-                authorityTier: 'manufacturer',
-                authorityScore: 50,
-                isWatermarkedStockDomain: false,
+        createCascadingImageSearchProvider: () =>
+          new orig.CascadingImageSearchProvider([
+            {
+              name: 'serper',
+              async searchImages() {
+                return [
+                  {
+                    imageUrl: 'https://camlin.com/marker.jpg',
+                    sourcePageUrl: 'https://camlin.com/product',
+                    domain: 'camlin.com',
+                    title: 'Camlin White Board Marker Black',
+                    width: 800,
+                    height: 800,
+                    position: 1,
+                    authorityTier: 'manufacturer',
+                    authorityScore: 50,
+                    isWatermarkedStockDomain: false,
+                  },
+                ];
               },
-            ];
-          }
-        },
+            },
+          ]),
       };
     });
     vi.doMock('@/lib/utils/webImageVisionVetter', () => ({
@@ -540,5 +550,60 @@ describe('Gemini 4 Live Harness API routes: auth, ephemeral token isolation, and
     expect(okJson.success).toBe(true);
     expect(okJson.publicUrl).toContain('product-images/products/draft/');
     expect(uploadSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches category UUIDs, singular/plural names, punctuation variants, and names passed in category_id', () => {
+    const cats = [
+      { id: 'cat-nb', name: 'Notebooks' },
+      { id: 'cat-art', name: 'Arts & Crafts' },
+      { id: 'cat-pen', name: 'Pens & Writing' },
+    ];
+    expect(matchCategoryOption(cats, 'cat-nb', undefined)?.id).toBe('cat-nb');
+    expect(matchCategoryOption(cats, 'Notebooks', undefined)?.id).toBe('cat-nb');
+    expect(matchCategoryOption(cats, undefined, 'notebook')?.id).toBe('cat-nb');
+    expect(matchCategoryOption(cats, undefined, 'Art and Craft')?.id).toBe('cat-art');
+    expect(matchCategoryOption(cats, undefined, 'Pens')?.id).toBe('cat-pen');
+    expect(matchCategoryOption(cats, undefined, 'Musical Instruments')).toBeNull();
+  });
+
+  it('cascades web image search cleanly across providers (Serper -> Tavily -> Brave)', async () => {
+    const serperMock = {
+      name: 'serper',
+      searchImages: vi.fn().mockRejectedValue(new SearchProviderRateLimitError('Serper 429', 30)),
+    };
+    const tavilyMock = {
+      name: 'tavily',
+      searchImages: vi.fn().mockResolvedValue([
+        {
+          imageUrl: 'https://classmateshop.com/notebook.jpg',
+          sourcePageUrl: 'https://classmateshop.com/product',
+          domain: 'classmateshop.com',
+          title: 'Classmate Notebook',
+          width: 800,
+          height: 800,
+          position: 1,
+          authorityTier: 'manufacturer' as const,
+          authorityScore: 50,
+          isWatermarkedStockDomain: false,
+        },
+      ]),
+    };
+    const braveMock = {
+      name: 'brave',
+      searchImages: vi.fn(),
+    };
+
+    const cascade = new CascadingImageSearchProvider([serperMock, tavilyMock, braveMock]);
+    const results = await cascade.searchImages('Classmate 172 page notebook', 4);
+    expect(results).toHaveLength(1);
+    expect(cascade.lastUsedProvider).toBe('tavily');
+    expect(serperMock.searchImages).toHaveBeenCalledTimes(1);
+    expect(tavilyMock.searchImages).toHaveBeenCalledTimes(1);
+    expect(braveMock.searchImages).not.toHaveBeenCalled();
+
+    const emptyCascade = new CascadingImageSearchProvider([]);
+    await expect(emptyCascade.searchImages('anything')).rejects.toBeInstanceOf(
+      NoWebImageSearchProviderError
+    );
   });
 });
