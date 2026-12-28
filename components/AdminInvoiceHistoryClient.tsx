@@ -20,14 +20,14 @@ import { useAppAuth } from '@/components/Providers';
 import { useAdminHarness } from '@/components/AdminHarnessProvider';
 
 const STATUS_LABELS: Record<string, string> = {
-  all: 'All Invoices',
+  all: 'All',
   pending: 'Pending',
-  parsed: 'Parsed (Ready)',
-  parse_failed: 'Parse Failed',
+  parsed: 'Ready',
+  parse_failed: 'Failed',
   skipped: 'Skipped',
-  partially_imported: 'Partially Imported',
+  partially_imported: 'Partial',
   imported: 'Imported',
-  import_failed: 'Import Failed',
+  import_failed: 'Import Err',
 };
 
 const STATUS_STYLES: Record<InvoiceDocumentStatus, string> = {
@@ -245,7 +245,7 @@ export function AdminInvoiceHistoryClient({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search supplier, invoice #, file name, or admin..."
+            placeholder="Search supplier, invoice #, file..."
             className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs sm:text-sm outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
@@ -255,27 +255,31 @@ export function AdminInvoiceHistoryClient({
             type="button"
             disabled={refreshing}
             onClick={handleRefresh}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+            title="Refresh invoices"
+            aria-label="Refresh invoices"
+            className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
           >
             {refreshing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            Refresh
+            <span className="hidden sm:inline">Refresh</span>
           </button>
           <button
             type="button"
             disabled={cleaningUp}
             onClick={handleRunCleanup}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+            title="Prune Expired Images"
+            aria-label="Prune Expired Images"
+            className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
           >
             {cleaningUp ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Trash2 className="h-3.5 w-3.5" />
             )}
-            Prune Expired Images
+            <span className="hidden sm:inline">Prune</span>
           </button>
         </div>
       </div>
@@ -291,11 +295,11 @@ export function AdminInvoiceHistoryClient({
             <table className="w-full text-left border-collapse min-w-[820px] text-xs sm:text-sm">
               <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 <tr>
-                  <th className="p-3.5">Invoice &amp; Supplier</th>
-                  <th className="p-3.5">Upload &amp; Pages</th>
+                  <th className="p-3.5">Invoice</th>
+                  <th className="p-3.5">File</th>
                   <th className="p-3.5">Status</th>
                   <th className="p-3.5">Items</th>
-                  <th className="p-3.5">Uploaded By &amp; Date</th>
+                  <th className="p-3.5">Date</th>
                   <th className="p-3.5 text-right">Actions</th>
                 </tr>
               </thead>

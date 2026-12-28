@@ -36,7 +36,7 @@ export function AdminSidebar() {
   const navItems = [
     { href: '/admin/products', label: 'Products', icon: Package },
     { href: '/admin/categories', label: 'Categories', icon: FolderTree },
-    { href: '/admin/invoice/history', label: 'Invoice History', icon: ReceiptText },
+    { href: '/admin/invoice/history', label: 'Invoices', icon: ReceiptText },
     { href: '/admin/orders', label: 'Orders', icon: ShoppingBag },
     { href: '/admin/logs', label: 'Logs', icon: ScrollText },
     { href: '/admin/settings', label: 'Settings', icon: Settings },
@@ -51,17 +51,18 @@ export function AdminSidebar() {
           <Link
             key={item.href}
             href={item.href}
+            title={item.label}
             onClick={() => {
               if (closeOnClick) setMobileOpen(false);
             }}
-            className={`flex items-center gap-3 px-4 py-3 rounded-xl transition text-sm font-medium ${
+            className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition text-sm font-medium ${
               isActive
                 ? 'bg-indigo-700 text-white'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
           >
-            <Icon className="h-5 w-5" />
-            {item.label}
+            <Icon className="h-4 w-4 shrink-0" />
+            <span>{item.label}</span>
           </Link>
         );
       })}
@@ -73,10 +74,7 @@ export function AdminSidebar() {
       {/* Mobile Top Admin Bar (< md) */}
       <div className="md:hidden bg-slate-900 text-white border-b border-slate-800">
         <div className="px-4 py-3 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold leading-tight">Admin Panel</h2>
-            <p className="text-[11px] text-slate-400">Shubhdeep Marketplace</p>
-          </div>
+          <h2 className="text-base font-bold leading-tight">Admin</h2>
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
@@ -103,17 +101,17 @@ export function AdminSidebar() {
       </div>
 
       {/* Desktop Sidebar (md+) */}
-      <aside className="hidden md:flex md:flex-col w-64 bg-slate-900 text-white min-h-screen p-6 border-r border-slate-800 flex-shrink-0">
-        <h2 className="text-xl font-bold mb-1">Admin Panel</h2>
-        <p className="text-xs text-slate-400 mb-8">Shubhdeep Marketplace</p>
+      <aside className="hidden md:flex md:flex-col w-56 bg-slate-900 text-white min-h-screen p-5 border-r border-slate-800 flex-shrink-0">
+        <h2 className="text-lg font-bold mb-6 px-1">Admin</h2>
         {renderLinks(false)}
         <button
           type="button"
           onClick={handleSignOut}
-          className="mt-8 flex items-center gap-3 px-4 py-3 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white w-full text-sm font-medium transition"
+          title="Sign Out"
+          className="mt-8 flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white w-full text-sm font-medium transition"
         >
-          <LogOut className="h-5 w-5" />
-          Sign Out
+          <LogOut className="h-4 w-4 shrink-0" />
+          <span>Sign Out</span>
         </button>
       </aside>
     </>

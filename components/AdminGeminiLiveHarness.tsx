@@ -306,14 +306,12 @@ export function AdminGeminiLiveHarness() {
             )}
 
             {events.length === 0 ? (
-              <div className="text-slate-500 dark:text-slate-400 text-center py-6 space-y-2">
+              <div className="text-slate-500 dark:text-slate-400 text-center py-6 space-y-1.5">
                 <p className="font-semibold text-slate-700 dark:text-slate-200">
-                  Control your Admin Panel with Gemini 4 Live
+                  {currentPageLabel}
                 </p>
                 <p className="text-[11px]">
-                  Active screen: <strong>{currentPageLabel}</strong>. Try: &ldquo;Filter low stock
-                  items&rdquo;, &ldquo;Add Classmate 172 page notebook MRP 60&rdquo;, &ldquo;Show
-                  pending orders&rdquo;, or &ldquo;Find web images for this product&rdquo;.
+                  Ask to filter, navigate, add products, or search images.
                 </p>
               </div>
             ) : (

@@ -25,10 +25,12 @@ export function LazyInvoiceUpload({ categories }: { categories: Category[] }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="bg-amber-600 text-white px-4 py-2 rounded-xl font-semibold hover:bg-amber-700 flex items-center gap-2 transition text-sm shadow-sm"
+        title="Upload Invoice (Handwritten / GST)"
+        aria-label="Upload Invoice"
+        className="bg-amber-600 text-white px-3.5 py-2 rounded-xl font-semibold hover:bg-amber-700 flex items-center gap-1.5 transition text-sm shadow-sm"
       >
-        <ReceiptText className="h-4 w-4 sm:h-5 sm:w-5" />
-        Upload Invoice
+        <ReceiptText className="h-4 w-4" />
+        <span>Invoice</span>
       </button>
 
       {open && (
@@ -41,14 +43,10 @@ export function LazyInvoiceUpload({ categories }: { categories: Category[] }) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                  Invoice &amp; Raw Bill Importer
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Parse handwritten or computerized GST bills directly into catalog products or stock updates.
-                </p>
-              </div>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <ReceiptText className="h-4 w-4 text-amber-600" />
+                Invoice Importer
+              </h2>
               <button
                 type="button"
                 onClick={() => setOpen(false)}

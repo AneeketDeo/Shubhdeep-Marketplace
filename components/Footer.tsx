@@ -37,54 +37,49 @@ export function Footer() {
               </div>
               <div>
                 <h3 className="text-lg font-bold text-white group-hover:text-amber-300 transition">
-                  Shubhdeep Marketplace
+                  Shubhdeep
                 </h3>
                 <p className="text-[11px] font-medium uppercase tracking-wider text-amber-400">
-                  Educational Needs &amp; Book Store
+                  Books &amp; Stationery
                 </p>
               </div>
             </Link>
-
-            <p className="text-slate-400 text-sm leading-relaxed">
-              Your trusted Indian destination by Shubhdeep Enterprises for quality notebooks,
-              fine writing instruments, art supplies, and office essentials.
-            </p>
           </div>
 
           {/* 2. Shop & Account Navigation */}
           <div>
-            <h4 className="text-sm font-semibold uppercase tracking-wider text-amber-400 mb-3.5">
-              Shop &amp; Account
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-400 mb-3">
+              Shop
             </h4>
-            <ul className="space-y-2.5 text-sm text-slate-300">
+            <ul className="space-y-2 text-sm text-slate-300">
               <li>
                 <Link href="/category/all" className="hover:text-white hover:underline transition">
-                  All Products
+                  Catalog
                 </Link>
               </li>
               <li>
                 <Link href="/cart" className="hover:text-white hover:underline transition">
-                  Shopping Cart
+                  Cart
                 </Link>
               </li>
               <li>
                 <Link href="/wishlist" className="hover:text-white hover:underline transition">
-                  My Wishlist
+                  Wishlist
                 </Link>
               </li>
               <li>
                 <Link href="/orders" className="hover:text-white hover:underline transition">
-                  My Orders
+                  Orders
                 </Link>
               </li>
               <li>
                 <Link href="/billing" className="hover:text-white hover:underline transition">
-                  Billing &amp; Plans
+                  Billing
                 </Link>
               </li>
               <li>
                 <Link href="/contact" className="hover:text-white hover:underline transition">
-                  Contact &amp; Support
+                  Contact
                 </Link>
               </li>
             </ul>
@@ -92,10 +87,10 @@ export function Footer() {
 
           {/* 3. Legal & Trust Navigation */}
           <div>
-            <h4 className="text-sm font-semibold uppercase tracking-wider text-amber-400 mb-3.5">
-              Legal &amp; Compliance
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-400 mb-3">
+              Legal
             </h4>
-            <ul className="space-y-2.5 text-sm text-slate-300">
+            <ul className="space-y-2 text-sm text-slate-300">
               <li>
                 <Link href="/privacy" className="hover:text-white hover:underline transition">
                   Privacy Policy
@@ -103,22 +98,22 @@ export function Footer() {
               </li>
               <li>
                 <Link href="/terms" className="hover:text-white hover:underline transition">
-                  Terms of Service
+                  Terms
                 </Link>
               </li>
               <li>
                 <Link href="/refund-policy" className="hover:text-white hover:underline transition">
-                  Replacement &amp; Refund Policy
+                  Refunds
                 </Link>
               </li>
               <li>
                 <Link href="/cookies" className="hover:text-white hover:underline transition">
-                  Cookie Policy
+                  Cookies
                 </Link>
               </li>
               <li>
                 <Link href="/security" className="hover:text-white hover:underline transition">
-                  Trust &amp; Security Policy
+                  Security
                 </Link>
               </li>
               <li>
@@ -126,7 +121,7 @@ export function Footer() {
                   href="/.well-known/security.txt"
                   className="hover:text-white hover:underline transition"
                 >
-                  Security Disclosure (security.txt)
+                  security.txt
                 </a>
               </li>
             </ul>
@@ -135,8 +130,8 @@ export function Footer() {
           {/* 4. Store Details & Connect With Us */}
           <div className="space-y-4">
             <div>
-              <h4 className="text-sm font-semibold uppercase tracking-wider text-amber-400 mb-3.5">
-                Store &amp; Support
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-400 mb-3">
+                Store
               </h4>
               <ul className="space-y-2.5 text-sm text-slate-300">
                 <li className="flex items-center gap-2">
@@ -173,20 +168,18 @@ export function Footer() {
                 </li>
                 <li className="flex items-center gap-2">
                   <Clock className="h-4 w-4 text-amber-400 flex-shrink-0" />
-                  <span>Monday to Sunday: 10:00 AM - 10:00 PM</span>
+                  <span>Daily 10 AM – 10 PM</span>
                 </li>
               </ul>
             </div>
 
-            <div className="pt-2 border-t border-slate-800/80 space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Connect With Us
-              </p>
+            <div className="pt-2 border-t border-slate-800/80">
               <div className="flex flex-wrap items-center gap-2">
                 <a
                   href={WHATSAPP_URL}
                   target="_blank"
                   rel="noopener noreferrer"
+                  title="WhatsApp"
                   aria-label="Message Shubhdeep Marketplace on WhatsApp"
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-400 text-xs font-medium text-emerald-300 hover:text-emerald-200 transition"
                 >
@@ -197,6 +190,7 @@ export function Footer() {
                   href={STORE_MAP_URL}
                   target="_blank"
                   rel="noopener noreferrer"
+                  title="Google Maps"
                   aria-label="View Shubhdeep store on Google Maps"
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 text-xs font-medium text-slate-200 hover:text-white transition"
                 >
@@ -205,6 +199,7 @@ export function Footer() {
                 </a>
                 <a
                   href="mailto:shubhdeepenterprise@gmail.com"
+                  title="Email"
                   aria-label="Email Shubhdeep Enterprises"
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-sky-400 text-xs font-medium text-slate-200 hover:text-white transition"
                 >

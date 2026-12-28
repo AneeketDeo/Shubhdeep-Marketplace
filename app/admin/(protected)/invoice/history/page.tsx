@@ -24,30 +24,26 @@ export default async function AdminInvoiceHistoryPage() {
   return (
     <div className="p-4 sm:p-6 md:p-8 max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
-            Invoice History
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Track every uploaded bill from pending scan through partial or full inventory import,
-            inspect original page images, and reopen unfinished invoices safely.
-          </p>
-        </div>
+        <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+          Invoices
+        </h1>
 
-        <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
           <Link
             href="/admin/invoice"
+            title="Upload & Parse Invoice"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/60"
           >
             <Upload className="h-3.5 w-3.5" />
-            Upload &amp; Parse
+            <span>Upload</span>
           </Link>
           <Link
             href="/admin/invoice/history"
+            title="Invoice History"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm"
           >
             <History className="h-3.5 w-3.5" />
-            Invoice History
+            <span>History</span>
           </Link>
         </div>
       </div>

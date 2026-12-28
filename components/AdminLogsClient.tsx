@@ -198,49 +198,48 @@ export function AdminLogsClient({
   return (
     <div className="space-y-6">
       {/* Header & Storage Source Status */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">Application &amp; Database Logs</h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Structured audit trail for Voice AI, Razorpay payments, orders, and admin actions
-            (secrets automatically redacted).
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl sm:text-3xl font-bold">Logs</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-semibold">
+          <span
+            title={`SOC 2 Audit Retention: ${retentionDays} days`}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-semibold"
+          >
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
-            SOC 2 Retention: {retentionDays} Days
+            {retentionDays}d
           </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-gray-800 border border-gray-200 text-xs font-semibold">
+          <span
+            title={source === 'table' ? 'application_logs table' : source === 'buffer' ? 'Rolling buffer' : 'Not connected'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white text-gray-800 border border-gray-200 text-xs font-semibold"
+          >
             <Database className="h-3.5 w-3.5 text-indigo-700" />
-            {source === 'table'
-              ? 'DB: application_logs table'
-              : source === 'buffer'
-                ? 'DB: Rolling buffer (run migration.sql for full table)'
-                : 'DB: Not connected'}
+            {source === 'table' ? 'DB' : source === 'buffer' ? 'Buffer' : 'Offline'}
           </span>
           <button
             type="button"
             disabled={loading}
             onClick={() => fetchLogs()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-900 text-white text-xs font-semibold hover:bg-indigo-800 disabled:bg-gray-400"
+            title="Refresh logs"
+            aria-label="Refresh logs"
+            className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl bg-indigo-900 text-white text-xs font-semibold hover:bg-indigo-800 disabled:bg-gray-400"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            <span className="hidden sm:inline">Refresh</span>
           </button>
           <button
             type="button"
             disabled={loading || expiredCount === 0}
             title={
               expiredCount === 0
-                ? `All current logs are protected within the ${retentionDays}-day SOC 2 audit retention window`
-                : `Delete ${expiredCount} log(s) older than ${retentionDays} days`
+                ? `Protected within ${retentionDays}-day retention window`
+                : `Prune ${expiredCount} expired log(s) older than ${retentionDays} days`
             }
+            aria-label="Prune expired logs"
             onClick={handlePruneExpired}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-200 bg-white text-red-700 text-xs font-semibold hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl border border-red-200 bg-white text-red-700 text-xs font-semibold hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            Prune Expired (&gt;{retentionDays}d: {expiredCount})
+            <span>Prune ({expiredCount})</span>
           </button>
         </div>
       </div>
@@ -308,13 +307,9 @@ export function AdminLogsClient({
 
       {/* Logs List */}
       {logs.length === 0 ? (
-        <div className="bg-white text-gray-700 border border-gray-200 rounded-2xl p-10 text-center space-y-2">
-          <AlertCircle className="h-8 w-8 text-gray-400 mx-auto" />
-          <p className="font-semibold">No logs recorded yet for the selected filters.</p>
-          <p className="text-xs text-gray-500">
-            Voice AI extractions, payment checks, orders, and admin updates are retained for{' '}
-            {retentionDays} days under our audit log retention policy.
-          </p>
+        <div className="bg-white text-gray-700 border border-gray-200 rounded-2xl p-8 text-center space-y-2">
+          <AlertCircle className="h-7 w-7 text-gray-400 mx-auto" />
+          <p className="text-sm font-semibold">No matching logs.</p>
         </div>
       ) : (
         <div className="space-y-3">

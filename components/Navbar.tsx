@@ -223,7 +223,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
                 Shubhdeep
               </span>
               <span className="block truncate text-[9px] sm:text-[10px] font-semibold uppercase tracking-normal sm:tracking-wider text-amber-ink dark:text-amber-400">
-                Academic &amp; Stationery
+                Books &amp; Stationery
               </span>
             </div>
           </Link>
@@ -241,7 +241,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
                 onChange={(e) => setSelectedCategory(e.target.value)}
                 className="hidden lg:block bg-white/80 dark:bg-slate-900 text-xs font-medium text-gray-700 dark:text-slate-200 px-2.5 py-1.5 rounded-lg border-r border-indigo-200/70 dark:border-slate-700 focus:outline-none cursor-pointer max-w-[165px]"
               >
-                <option value="all">All Stationery</option>
+                <option value="all">All</option>
                 {categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.name}
@@ -254,7 +254,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
                 <input
                   ref={searchInputRef}
                   type="text"
-                  placeholder="Search notebooks, pens, art supplies, kits..."
+                  placeholder="Search notebooks, pens, books..."
                   aria-label="Search products"
                   value={searchQuery}
                   onFocus={() => searchQuery.trim() && setShowDropdown(true)}
@@ -278,9 +278,11 @@ export function Navbar({ categories = [] }: NavbarProps) {
 
               <button
                 type="submit"
-                className="bg-primary-deep hover:bg-primary-container text-white text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg transition shrink-0"
+                aria-label="Search"
+                title="Search"
+                className="bg-primary-deep hover:bg-primary-container text-white p-2 sm:px-3 sm:py-1.5 rounded-lg transition shrink-0 inline-flex items-center justify-center"
               >
-                Search
+                <Search className="h-4 w-4" />
               </button>
             </div>
 
@@ -359,14 +361,14 @@ export function Navbar({ categories = [] }: NavbarProps) {
             <Link
               href="/wishlist"
               aria-label="Wishlist"
-              className="relative inline-flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-1.5 rounded-xl border border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-slate-600 hover:text-rose-600 transition bg-white dark:bg-slate-800"
+              title="Wishlist"
+              className="relative inline-flex items-center gap-1.5 p-2 rounded-xl border border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-slate-600 hover:text-rose-600 transition bg-white dark:bg-slate-800"
             >
               <Heart
                 className={`h-4 w-4 ${
                   mounted && wishlistCount > 0 ? 'fill-rose-500 text-rose-500' : ''
                 }`}
               />
-              <span className="hidden xl:inline text-xs font-semibold">Wishlist</span>
               {mounted && wishlistCount > 0 && (
                 <span className="bg-amber-tint text-amber-ink border border-amber-300 text-[11px] font-bold rounded-full h-5 min-w-[20px] px-1.5 flex items-center justify-center tabular-nums">
                   {wishlistCount}
@@ -377,27 +379,23 @@ export function Navbar({ categories = [] }: NavbarProps) {
             {/* Stitch Tinted Cart Summary Pill */}
             <Link
               href="/cart"
+              title="Shopping Cart"
               aria-label={
                 mounted && itemCount > 0
                   ? `Shopping cart with ${itemCount} item${itemCount === 1 ? '' : 's'}`
                   : 'Shopping cart'
               }
-              className="relative inline-flex items-center gap-2 p-2 sm:px-3 sm:py-1.5 rounded-xl bg-[#eaedff] dark:bg-slate-800 hover:bg-[#e2e7ff] dark:hover:bg-slate-700 text-primary-deep dark:text-white border border-indigo-200/70 dark:border-slate-700 transition"
+              className="relative inline-flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-[#eaedff] dark:bg-slate-800 hover:bg-[#e2e7ff] dark:hover:bg-slate-700 text-primary-deep dark:text-white border border-indigo-200/70 dark:border-slate-700 transition"
             >
               <ShoppingBag className="h-4 w-4 flex-shrink-0" />
-              <div className="hidden sm:flex flex-col text-left leading-tight">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-slate-300">
-                  Cart ({mounted ? itemCount : 0})
-                </span>
-                <span className="text-xs font-bold text-primary-deep dark:text-amber-300 tabular-nums">
-                  ₹{mounted ? cartTotal.toFixed(0) : '0'}
-                </span>
-              </div>
               {mounted && itemCount > 0 && (
-                <span className="sm:hidden bg-amber-600 text-white text-[11px] font-bold rounded-full h-5 min-w-[20px] px-1 flex items-center justify-center tabular-nums">
+                <span className="bg-amber-600 text-white text-[11px] font-bold rounded-full h-5 min-w-[20px] px-1 flex items-center justify-center tabular-nums">
                   {itemCount}
                 </span>
               )}
+              <span className="hidden sm:inline text-xs font-bold text-primary-deep dark:text-amber-300 tabular-nums">
+                ₹{mounted ? cartTotal.toFixed(0) : '0'}
+              </span>
             </Link>
 
             {!user && (

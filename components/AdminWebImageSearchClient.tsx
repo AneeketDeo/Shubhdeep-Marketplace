@@ -399,37 +399,34 @@ export function AdminWebImageSearchClient({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold mb-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold mb-1">
             <Link
               href="/admin/products/images"
-              className="inline-flex items-center gap-1.5 text-indigo-700 hover:text-indigo-900 dark:text-indigo-300"
+              className="inline-flex items-center gap-1 text-indigo-700 hover:text-indigo-900 dark:text-indigo-300"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Own Photo Bulk Upload
+              Photos
             </Link>
             <span className="text-slate-400">•</span>
             <Link href="/admin/products" className="text-slate-600 hover:text-slate-900 dark:text-slate-300">
-              Products Dashboard
+              Products
             </Link>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2.5 text-slate-900 dark:text-white">
-            <Globe className="h-7 w-7 text-indigo-700 dark:text-indigo-400" />
-            Web Image Search (30-Product Trial)
+          <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2 text-slate-900 dark:text-white">
+            <Globe className="h-6 w-6 text-indigo-700 dark:text-indigo-400" />
+            Web Image Search
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Powered by Serper.dev + Vision quality vetting. Searches only official URLs from search
-            results, resizes safely on server (&lt; 4 MB), and requires explicit admin approval.
-          </p>
         </div>
 
         <button
           type="button"
           onClick={() => void handleStartNewTrial()}
           disabled={startingRun || batchSearching}
+          title="Start New 30-Product Trial"
           className="px-4 py-2 rounded-xl bg-indigo-900 text-white text-xs sm:text-sm font-semibold hover:bg-indigo-800 disabled:bg-slate-400 transition inline-flex items-center gap-2"
         >
           {startingRun && <Loader2 className="h-4 w-4 animate-spin" />}
-          Start New 30-Product Trial
+          New 30-Item Trial
         </button>
       </div>
 
@@ -463,12 +460,12 @@ export function AdminWebImageSearchClient({
               <p className="text-[11px] text-slate-500">{stats.hitRatePct}% hit rate</p>
             </div>
             <div className="bg-white text-slate-900 border border-slate-200 rounded-2xl p-3.5">
-              <p className="text-[11px] font-semibold uppercase text-slate-500">Needs Review</p>
+              <p className="text-[11px] font-semibold uppercase text-slate-500">Review</p>
               <p className="text-2xl font-extrabold text-indigo-700 mt-1">{stats.review}</p>
-              <p className="text-[11px] text-slate-500">{stats.pending} pending search</p>
+              <p className="text-[11px] text-slate-500">{stats.pending} pending</p>
             </div>
             <div className="bg-white text-slate-900 border border-slate-200 rounded-2xl p-3.5">
-              <p className="text-[11px] font-semibold uppercase text-slate-500">No Good Match</p>
+              <p className="text-[11px] font-semibold uppercase text-slate-500">No Match</p>
               <p className="text-2xl font-extrabold text-slate-700 mt-1">{stats.noMatch}</p>
             </div>
             <div className="bg-white text-slate-900 border border-slate-200 rounded-2xl p-3.5">
@@ -476,15 +473,15 @@ export function AdminWebImageSearchClient({
               <p className="text-2xl font-extrabold text-red-700 mt-1">{stats.failed}</p>
             </div>
             <div className="bg-white text-slate-900 border border-slate-200 rounded-2xl p-3.5">
-              <p className="text-[11px] font-semibold uppercase text-slate-500">Serper Searches</p>
+              <p className="text-[11px] font-semibold uppercase text-slate-500">Searches</p>
               <p className="text-2xl font-extrabold text-slate-900 mt-1">
-                {run.search_calls_used} / {run.max_search_calls}
+                {run.search_calls_used}/{run.max_search_calls}
               </p>
             </div>
             <div className="bg-white text-slate-900 border border-slate-200 rounded-2xl p-3.5">
-              <p className="text-[11px] font-semibold uppercase text-slate-500">Actual AI Calls</p>
+              <p className="text-[11px] font-semibold uppercase text-slate-500">AI Calls</p>
               <p className="text-2xl font-extrabold text-purple-700 mt-1">
-                {run.ai_calls_used} / {run.max_ai_calls}
+                {run.ai_calls_used}/{run.max_ai_calls}
               </p>
             </div>
           </section>

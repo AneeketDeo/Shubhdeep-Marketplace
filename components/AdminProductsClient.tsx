@@ -358,91 +358,86 @@ export function AdminProductsClient({
   return (
     <div className="space-y-6">
       {imsUrl && (
-        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs sm:text-sm text-indigo-950 font-medium">
-            Standalone <strong>Shubhdeep IMS</strong> is active for fast barcode scanning, challan receiving, and GST inventory management.
+        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3">
+          <p className="text-xs font-semibold text-indigo-950">
+            Shubhdeep IMS Active
           </p>
           <a
             href={imsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-3.5 py-1.5 rounded-xl bg-indigo-900 text-white text-xs font-semibold hover:bg-indigo-800 transition"
+            className="px-3 py-1 rounded-lg bg-indigo-900 text-white text-xs font-semibold hover:bg-indigo-800 transition"
           >
-            Open Shubhdeep IMS &rarr;
+            IMS &rarr;
           </a>
         </div>
       )}
       {/* Header + Actions */}
-      <div className="flex flex-wrap justify-between items-center gap-3 sm:gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold">
-            Product Dashboard &amp; Catalog
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Monitor added inventory, book/stationery metadata coverage, stock health, and fast
-            bulk management.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2.5 sm:gap-3">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <h1 className="text-2xl sm:text-3xl font-bold">Products</h1>
+        <div className="flex flex-wrap gap-2">
           <LazyInvoiceUpload categories={categories} />
           <LazyBulkUpload />
           <Link
             href="/admin/products/images"
-            className="bg-amber-600 text-white px-4 py-2 rounded-xl font-semibold hover:bg-amber-700 flex items-center gap-2 transition text-sm"
+            title="Bulk Product Photos"
+            aria-label="Bulk Product Photos"
+            className="bg-amber-600 text-white px-3.5 py-2 rounded-xl font-semibold hover:bg-amber-700 flex items-center gap-1.5 transition text-sm"
           >
             <Images className="h-4 w-4" />
-            Bulk Photos
+            <span>Photos</span>
           </Link>
           <Link
             href="/admin/products/new"
-            className="bg-indigo-900 text-white px-4 py-2 rounded-xl font-semibold hover:bg-indigo-800 flex items-center gap-2 transition text-sm"
+            title="Add Product"
+            aria-label="Add Product"
+            className="bg-indigo-900 text-white px-3.5 py-2 rounded-xl font-semibold hover:bg-indigo-800 flex items-center gap-1.5 transition text-sm"
           >
-            <Plus className="h-5 w-5" />
-            Add Product
+            <Plus className="h-4 w-4" />
+            <span>Add</span>
           </Link>
         </div>
       </div>
 
       {/* Product KPIs Grid */}
-      <section aria-label="Product dashboard KPIs" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-2">
+      <section aria-label="Product dashboard KPIs" className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Products Added
+              Products
             </span>
-            <Package className="h-5 w-5 text-indigo-700" />
+            <Package className="h-4 w-4 text-indigo-700" />
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-indigo-950 tabular-nums">
             {kpis.totalProducts}
           </p>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 font-semibold">
-              +{kpis.addedToday} today
+              +{kpis.addedToday} 1d
             </span>
             <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold">
-              +{kpis.addedLast7Days} in 7d
+              +{kpis.addedLast7Days} 7d
             </span>
-            <span className="text-gray-500">({kpis.addedLast30Days} in 30d)</span>
+            <span className="text-gray-500">+{kpis.addedLast30Days} 30d</span>
           </div>
         </div>
 
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-2">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Stock Health &amp; Units
+              Stock
             </span>
-            <AlertTriangle className="h-5 w-5 text-amber-600" />
+            <AlertTriangle className="h-4 w-4 text-amber-600" />
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-gray-900 tabular-nums">
-            {kpis.totalUnits.toLocaleString('en-IN')}{' '}
-            <span className="text-sm font-semibold text-gray-500">units</span>
+            {kpis.totalUnits.toLocaleString('en-IN')}
           </p>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold">
-              {kpis.inStockCount} active
+              {kpis.inStockCount} ok
             </span>
             <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold">
-              {kpis.lowStockCount} low (&le;5)
+              {kpis.lowStockCount} low
             </span>
             <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 font-semibold">
               {kpis.outOfStockCount} out
@@ -450,40 +445,40 @@ export function AdminProductsClient({
           </div>
         </div>
 
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-2">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Inventory Value &amp; Offers
+              Value
             </span>
-            <IndianRupee className="h-5 w-5 text-emerald-700" />
+            <IndianRupee className="h-4 w-4 text-emerald-700" />
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-gray-900 tabular-nums">
             ₹{Math.round(kpis.totalInventoryValue).toLocaleString('en-IN')}
           </p>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold">
-              {kpis.discountedCount} discounted ({kpis.avgDiscountPct}% avg)
+              {kpis.discountedCount} offers ({kpis.avgDiscountPct}%)
             </span>
-            <span className="text-gray-500">Avg ₹{kpis.avgSellingPrice.toFixed(0)}</span>
+            <span className="text-gray-500">~₹{kpis.avgSellingPrice.toFixed(0)}</span>
           </div>
         </div>
 
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-2">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Metadata &amp; Quality
+              Catalog
             </span>
-            <TrendingUp className="h-5 w-5 text-indigo-700" />
+            <TrendingUp className="h-4 w-4 text-indigo-700" />
           </div>
           <div className="flex items-baseline gap-2">
             <p className="text-2xl sm:text-3xl font-extrabold text-gray-900 tabular-nums">
               {kpis.withSubcategoryCount}
             </p>
-            <span className="text-xs text-gray-500">w/ subcategory</span>
+            <span className="text-[11px] text-gray-500">subcats</span>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 font-semibold">
-              {kpis.withBookOrBrandMetaCount} w/ Pub/Brand
+              {kpis.withBookOrBrandMetaCount} brands
             </span>
             <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
               {kpis.withSkuCount} SKUs
@@ -491,7 +486,7 @@ export function AdminProductsClient({
             {kpis.totalReviewsCount > 0 && (
               <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold">
                 <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
-                {kpis.avgCatalogRating} ({kpis.totalReviewsCount})
+                {kpis.avgCatalogRating}
               </span>
             )}
           </div>
@@ -500,11 +495,11 @@ export function AdminProductsClient({
 
       {/* Category Distribution Breakdown */}
       {kpis.categoryBreakdown.length > 0 && (
-        <section className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+        <section className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-gray-900 flex items-center gap-2">
               <Layers className="h-4 w-4 text-indigo-700" />
-              Category Mix ({kpis.categoryBreakdown.length} active departments)
+              Departments ({kpis.categoryBreakdown.length})
             </h2>
             {kpis.missingImagesCount > 0 && (
               <button
@@ -516,7 +511,7 @@ export function AdminProductsClient({
                 }
                 className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full hover:bg-amber-100 transition"
               >
-                {kpis.missingImagesCount} product(s) missing photo
+                {kpis.missingImagesCount} no photo
               </button>
             )}
           </div>
@@ -560,7 +555,7 @@ export function AdminProductsClient({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search title, SKU, ISBN, publication, brand, subcategory..."
+              placeholder="Search title, SKU, ISBN, brand..."
               aria-label="Search admin products"
               className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-xl text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
@@ -603,12 +598,12 @@ export function AdminProductsClient({
           {(
             [
               { id: 'all', label: `All (${products.length})` },
-              { id: 'added_7d', label: `Added Last 7d (${kpis.addedLast7Days})` },
-              { id: 'low_stock', label: `Low Stock (${kpis.lowStockCount})` },
-              { id: 'out_of_stock', label: `Out of Stock (${kpis.outOfStockCount})` },
-              { id: 'discounted', label: `On Discount (${kpis.discountedCount})` },
-              { id: 'missing_image', label: `Missing Photo (${kpis.missingImagesCount})` },
-              { id: 'book_pub', label: 'Books / Publication' },
+              { id: 'added_7d', label: `7d (${kpis.addedLast7Days})` },
+              { id: 'low_stock', label: `Low (${kpis.lowStockCount})` },
+              { id: 'out_of_stock', label: `Out (${kpis.outOfStockCount})` },
+              { id: 'discounted', label: `Offers (${kpis.discountedCount})` },
+              { id: 'missing_image', label: `No Photo (${kpis.missingImagesCount})` },
+              { id: 'book_pub', label: 'Books' },
             ] as Array<{ id: QuickKpiFilter; label: string }>
           ).map((chip) => (
             <button
@@ -699,13 +694,13 @@ export function AdminProductsClient({
                   Image
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  Product / Metadata
+                  Product
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  Category / Subcategory
+                  Category
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  Price / MRP
+                  Price
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
                   Stock
@@ -759,9 +754,6 @@ export function AdminProductsClient({
                       <td className="px-4 py-4">
                         <div className="text-sm font-semibold text-gray-900">
                           {product.title}
-                        </div>
-                        <div className="text-xs text-gray-600 line-clamp-1">
-                          {product.description}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]">
                           {product.sku && (

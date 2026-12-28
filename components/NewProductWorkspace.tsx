@@ -44,6 +44,7 @@ export function NewProductWorkspace({
         <button
           type="button"
           onClick={() => setMode('single')}
+          title="Single Product Form (+ Voice AI)"
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
             mode === 'single'
               ? 'bg-white dark:bg-slate-900 text-indigo-900 dark:text-white shadow-sm'
@@ -51,12 +52,13 @@ export function NewProductWorkspace({
           }`}
         >
           <PenLine className="h-4 w-4" />
-          Single Product Form (+ Voice AI)
+          <span>Product</span>
         </button>
 
         <button
           type="button"
           onClick={() => setMode('invoice')}
+          title="Upload Invoice (Handwritten / GST)"
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
             mode === 'invoice'
               ? 'bg-white dark:bg-slate-900 text-amber-800 dark:text-amber-300 shadow-sm'
@@ -64,7 +66,7 @@ export function NewProductWorkspace({
           }`}
         >
           <ReceiptText className="h-4 w-4" />
-          Upload Invoice (Handwritten / GST)
+          <span>Invoice</span>
         </button>
       </div>
 

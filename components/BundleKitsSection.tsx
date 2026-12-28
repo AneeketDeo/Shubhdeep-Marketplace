@@ -57,25 +57,20 @@ export function BundleKitsSection({ bundles }: { bundles: CuratedBundle[] }) {
   return (
     <section id="bundles" className="container mx-auto px-4 py-10 sm:py-14">
       <div className="bg-surface-warm border border-amber-200 rounded-3xl p-4 sm:p-6 md:p-10 shadow-card space-y-6 sm:space-y-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-tint border border-amber-300 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-ink">
-              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-              Curated Value Bundles
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-amber-tint border border-amber-300 text-amber-600">
+              <Sparkles className="h-4 w-4" />
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-navy-ink">
-              Stationery Package Bundles &amp; Study Kits
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-navy-ink">
+              Study Kits
             </h2>
-            <p className="text-sm text-gray-700 max-w-2xl">
-              Save time and unlock MRP savings with hand-picked stationery combos prepared for
-              exams, creative projects, and everyday desk organization.
-            </p>
           </div>
           <Link
             href="/category/all"
-            className="text-sm font-semibold text-primary-container hover:text-primary-deep hover:underline whitespace-nowrap"
+            className="text-xs sm:text-sm font-semibold text-primary-container hover:text-primary-deep hover:underline whitespace-nowrap"
           >
-            Browse Full Catalog &rarr;
+            All &rarr;
           </Link>
         </div>
 
@@ -100,14 +95,13 @@ export function BundleKitsSection({ bundles }: { bundles: CuratedBundle[] }) {
                   </div>
 
                   <div>
-                    <h3 className="text-xl font-bold text-navy-ink">{bundle.title}</h3>
-                    <p className="text-xs text-gray-600 mt-1">{bundle.subtitle}</p>
+                    <h3 className="text-lg font-bold text-navy-ink">{bundle.title}</h3>
                   </div>
 
                   {/* Included Items Preview */}
                   <div className="space-y-2 pt-2 border-t border-gray-100">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                      Includes {bundle.items.length} Genuine Items
+                      {bundle.items.length} items
                     </p>
                     <ul className="space-y-2">
                       {bundle.items.map((item) => (

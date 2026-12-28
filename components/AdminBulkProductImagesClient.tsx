@@ -623,36 +623,33 @@ export function AdminBulkProductImagesClient({ initialProducts }: Props) {
         <div>
           <Link
             href="/admin/products"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 hover:text-indigo-900 dark:text-indigo-300 dark:hover:text-indigo-200 mb-1.5"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 hover:text-indigo-900 dark:text-indigo-300 dark:hover:text-indigo-200 mb-1"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Products
+            Products
           </Link>
-          <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2.5 text-slate-900 dark:text-white">
-            <Images className="h-7 w-7 text-indigo-700 dark:text-indigo-400" />
-            Bulk Product Photos
+          <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2 text-slate-900 dark:text-white">
+            <Images className="h-6 w-6 text-indigo-700 dark:text-indigo-400" />
+            Bulk Photos
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Drop your own photos — auto-matched by SKU/filename first, then two-stage Vision AI,
-            fitted to a square white canvas without upscaling.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Link
             href="/admin/products/images/web-search"
+            title="Web Image Search (30-Product Trial)"
             className="px-3 py-1.5 rounded-xl bg-indigo-900 text-white font-semibold hover:bg-indigo-800 transition"
           >
-            Web Image Search (30 Trial)
+            Web Search
           </Link>
-          <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
-            {missingImageProducts.length} / {catalog.length} Missing Images
+          <span className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+            {missingImageProducts.length}/{catalog.length} missing
           </span>
-          <span className="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 font-semibold">
-            {queue.length} Queued
+          <span className="px-2.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 font-semibold">
+            {queue.length} queued
           </span>
-          <span className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
-            {uploadedCount} Uploaded
+          <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
+            {uploadedCount} done
           </span>
         </div>
       </div>
@@ -700,10 +697,6 @@ export function AdminBulkProductImagesClient({ initialProducts }: Props) {
               className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-xl bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
-
-          <p className="text-[11px] text-slate-500">
-            Tip: Click a photo card on the right, then click any product below to assign it manually.
-          </p>
 
           <div className="max-h-[340px] lg:max-h-[600px] overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-xl">
             {filteredCatalogList.length === 0 ? (
@@ -790,14 +783,9 @@ export function AdminBulkProductImagesClient({ initialProducts }: Props) {
               }}
               className="hidden"
             />
-            <UploadCloud className="h-9 w-9 text-indigo-700 mx-auto mb-2" />
-            <p className="text-sm sm:text-base font-bold text-slate-900">
-              Drop many product photos here
-            </p>
-            <p className="text-xs text-slate-600 mt-1">
-              Supports JPEG, PNG, and WebP (max 4 MB). Auto-handles phone orientation, fills
-              transparency with white, and never upscales small photos.
-            </p>
+            <UploadCloud className="h-8 w-8 text-indigo-700 mx-auto mb-2" />
+            <p className="text-sm font-bold text-slate-900">Drop product photos</p>
+            <p className="text-xs text-slate-500 mt-0.5">JPEG, PNG, WebP &middot; max 4 MB</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2.5">
               <button
                 type="button"

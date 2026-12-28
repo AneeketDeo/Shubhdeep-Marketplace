@@ -368,68 +368,63 @@ export function AdminOrdersList({ orders: initialOrders }: AdminOrdersListProps)
   return (
     <div className="space-y-6">
       {/* Order Management KPI Cards */}
-      <section aria-label="Order KPIs" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-1.5">
+      <section aria-label="Order KPIs" className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Pending &amp; In Transit
+              Active
             </span>
-            <Clock className="h-5 w-5 text-amber-600" />
+            <Clock className="h-4 w-4 text-amber-600" />
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-gray-900 tabular-nums">
             {kpis.pendingCount + kpis.shippedCount}
           </p>
-          <p className="text-xs text-gray-600">
-            <strong className="text-amber-800">{kpis.pendingCount} pending dispatch</strong> &middot;{' '}
+          <p className="text-[11px] text-gray-600">
+            <strong className="text-amber-800">{kpis.pendingCount} pending</strong> &middot;{' '}
             {kpis.shippedCount} shipped
           </p>
         </div>
 
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-1.5">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Delivered Orders
+              Delivered
             </span>
-            <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tabular-nums">
             {kpis.deliveredCount}
           </p>
-          <p className="text-xs text-gray-600">
-            Out of {kpis.totalOrders} total order{kpis.totalOrders === 1 ? '' : 's'}
-          </p>
+          <p className="text-[11px] text-gray-600">of {kpis.totalOrders} total</p>
         </div>
 
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-1.5">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Active Order Revenue
+              Revenue
             </span>
-            <IndianRupee className="h-5 w-5 text-indigo-700" />
+            <IndianRupee className="h-4 w-4 text-indigo-700" />
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-indigo-950 tabular-nums">
             ₹{Math.round(kpis.activeRevenue).toLocaleString('en-IN')}
           </p>
-          <p className="text-xs text-gray-600 tabular-nums">
+          <p className="text-[11px] text-gray-600 tabular-nums">
             Paid ₹{Math.round(kpis.paidRevenue).toLocaleString('en-IN')} &middot; COD ₹
-            {Math.round(kpis.codRevenue).toLocaleString('en-IN')} (Avg ₹
-            {kpis.avgOrderValue.toFixed(0)})
+            {Math.round(kpis.codRevenue).toLocaleString('en-IN')}
           </p>
         </div>
 
-        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-1.5">
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-4 shadow-sm space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Cancelled Orders
+              Cancelled
             </span>
-            <XCircle className="h-5 w-5 text-red-600" />
+            <XCircle className="h-4 w-4 text-red-600" />
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-red-700 tabular-nums">
             {kpis.cancelledCount}
           </p>
-          <p className="text-xs text-gray-600">
-            Inventory automatically restored on cancel
-          </p>
+          <p className="text-[11px] text-gray-600">Auto-restocked</p>
         </div>
       </section>
 
@@ -443,7 +438,7 @@ export function AdminOrdersList({ orders: initialOrders }: AdminOrdersListProps)
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               aria-label="Search orders"
-              placeholder="Search order ID, customer name, phone, city, tracking ID, item..."
+              placeholder="Search ID, name, phone, city, tracking..."
               className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-xl text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -463,10 +458,12 @@ export function AdminOrdersList({ orders: initialOrders }: AdminOrdersListProps)
             type="button"
             onClick={handleExportCsv}
             disabled={filteredOrders.length === 0}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs sm:text-sm font-semibold transition disabled:opacity-50"
+            title="Export CSV"
+            aria-label="Export CSV"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs sm:text-sm font-semibold transition disabled:opacity-50"
           >
             <Download className="h-4 w-4" />
-            Export CSV
+            <span>CSV</span>
           </button>
         </div>
 
@@ -501,19 +498,19 @@ export function AdminOrdersList({ orders: initialOrders }: AdminOrdersListProps)
             <thead className="bg-gray-50">
               <tr>
                 <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  Order ID
+                  Order
                 </th>
                 <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  Customer &amp; Contact
+                  Customer
                 </th>
                 <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
                   Items
                 </th>
                 <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  Amount
+                  Total
                 </th>
                 <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  Status (Emails User)
+                  Status
                 </th>
                 <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
                   Payment

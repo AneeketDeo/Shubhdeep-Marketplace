@@ -124,8 +124,8 @@ export function ProductCard({ product, ratingSummary }: ProductCardProps) {
           />
 
           {hasDiscount && (
-            <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-bold px-2.5 py-1 rounded-full shadow-sm">
-              {discountPct}% OFF
+            <span className="absolute top-3 left-3 bg-emerald-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-full shadow-sm">
+              -{discountPct}%
             </span>
           )}
 
@@ -143,13 +143,13 @@ export function ProductCard({ product, ratingSummary }: ProductCardProps) {
           </button>
 
           {product.stock <= 0 ? (
-            <span className="absolute bottom-2.5 left-3 bg-red-100 text-red-800 border border-red-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-              Out of Stock
+            <span className="absolute bottom-2.5 left-3 bg-red-100 text-red-800 border border-red-200 text-[11px] font-bold px-2 py-0.5 rounded-full">
+              Sold Out
             </span>
           ) : (
             product.stock <= 5 && (
-              <span className="absolute bottom-2.5 left-3 bg-amber-tint text-amber-ink border border-amber-200 text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
-                Only {product.stock} left
+              <span className="absolute bottom-2.5 left-3 bg-amber-tint text-amber-ink border border-amber-200 text-[11px] font-semibold px-2 py-0.5 rounded-full">
+                {product.stock} left
               </span>
             )
           )}
@@ -178,18 +178,14 @@ export function ProductCard({ product, ratingSummary }: ProductCardProps) {
             </div>
           )}
 
-          <p className="text-gray-600 text-xs mb-4 line-clamp-2 flex-1">
-            {product.description}
-          </p>
-
-          <div className="mt-auto space-y-2.5">
+          <div className="mt-auto pt-3 space-y-2.5">
             <div className="flex items-baseline gap-2 flex-wrap">
-              <span className="text-xl font-bold text-primary-container tabular-nums">
-                ₹{product.price.toFixed(2)}
+              <span className="text-lg font-bold text-primary-container tabular-nums">
+                ₹{product.price.toFixed(0)}
               </span>
               {hasDiscount && (
-                <span className="text-sm text-mrp-strikethrough line-through tabular-nums">
-                  MRP ₹{product.mrp!.toFixed(2)}
+                <span className="text-xs text-mrp-strikethrough line-through tabular-nums">
+                  ₹{product.mrp!.toFixed(0)}
                 </span>
               )}
             </div>
@@ -197,8 +193,15 @@ export function ProductCard({ product, ratingSummary }: ProductCardProps) {
             <button
               type="button"
               onClick={handleAddToCart}
+              aria-label={
+                product.stock <= 0
+                  ? `${product.title} out of stock`
+                  : requiresVariantSelection
+                  ? `Select options for ${product.title}`
+                  : `Add ${product.title} to cart`
+              }
               disabled={product.stock === 0 || (!requiresVariantSelection && remainingStock === 0)}
-              className={`w-full px-3 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition ${
+              className={`w-full px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition ${
                 added
                   ? 'bg-emerald-600 text-white'
                   : product.stock === 0 || (!requiresVariantSelection && remainingStock === 0)
@@ -209,19 +212,19 @@ export function ProductCard({ product, ratingSummary }: ProductCardProps) {
               {added ? (
                 <>
                   <Check className="h-4 w-4" />
-                  <span>Added to Cart!</span>
+                  <span>Added</span>
                 </>
               ) : (
                 <>
                   <ShoppingCart className="h-4 w-4" />
                   <span>
                     {product.stock <= 0
-                      ? 'Out of Stock'
+                      ? 'Sold Out'
                       : requiresVariantSelection
-                      ? 'Select Options'
+                      ? 'Options'
                       : remainingStock === 0
-                      ? 'Max Stock in Cart'
-                      : 'Add to Cart'}
+                      ? 'Max in Cart'
+                      : 'Add'}
                   </span>
                 </>
               )}
