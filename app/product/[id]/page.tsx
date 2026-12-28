@@ -136,7 +136,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
                   href="#reviews"
                   className="text-xs font-semibold text-primary-container bg-indigo-50 px-3 py-1 rounded-full hover:bg-indigo-100 transition"
                 >
-                  No ratings yet · Be the first to rate &amp; review
+                  Be the first to review
                 </a>
               )}
             </div>
@@ -164,12 +164,12 @@ export default async function ProductDetailPage({ params }: PageProps) {
               <div>
                 {hasDiscount ? (
                   <p className="font-semibold text-emerald-ink">
-                    You save ₹{(product.mrp! - product.price).toFixed(2)} on this order
+                    Save ₹{(product.mrp! - product.price).toFixed(2)}
                   </p>
                 ) : (
-                  <p className="font-medium text-gray-700">Transparent store pricing</p>
+                  <p className="font-medium text-gray-700">Verified MRP</p>
                 )}
-                <p className="text-[11px] text-gray-500">MRP inclusive of all taxes</p>
+                <p className="text-[11px] text-gray-500">Incl. of all taxes</p>
               </div>
 
               <span
@@ -192,37 +192,28 @@ export default async function ProductDetailPage({ params }: PageProps) {
             </div>
           </div>
 
-          {/* Compact 3-Card Trust Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-gray-700">
-            <div className="rounded-xl border border-gray-200 bg-slate-50/70 p-3 flex items-start gap-2.5">
-              <Truck className="h-4 w-4 text-primary-container shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold text-navy-ink">Free shipping</p>
-                <p className="text-[11px] text-gray-600">1st order &amp; ₹500+</p>
-              </div>
-            </div>
-            <div className="rounded-xl border border-gray-200 bg-slate-50/70 p-3 flex items-start gap-2.5">
-              <RotateCcw className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold text-navy-ink">7-day replacement</p>
-                <Link href="/refund-policy" className="text-[11px] text-primary-container hover:underline">
-                  View policy
-                </Link>
-              </div>
-            </div>
-            <div className="rounded-xl border border-gray-200 bg-slate-50/70 p-3 flex items-start gap-2.5">
-              <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold text-navy-ink">100% genuine</p>
-                <p className="text-[11px] text-gray-600">Verified stock</p>
-              </div>
-            </div>
+          {/* Compact Single-Row Trust Strip */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5 px-3.5 rounded-xl border border-gray-200 bg-slate-50/70 text-xs text-gray-700">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <Truck className="h-3.5 w-3.5 text-primary-container" />
+              Free shipping ₹500+
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <RotateCcw className="h-3.5 w-3.5 text-amber-600" />
+              <Link href="/refund-policy" className="hover:text-primary-container hover:underline">
+                7-day returns
+              </Link>
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              100% genuine
+            </span>
           </div>
 
-          {/* About This Product */}
-          <div className="pt-3 border-t border-gray-200">
-            <h2 className="text-sm font-bold text-navy-ink mb-1.5">About this product</h2>
-            <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+          {/* Concise About Section */}
+          <div className="pt-2 border-t border-gray-200">
+            <h2 className="font-display text-sm font-bold text-navy-ink mb-1">Details</h2>
+            <p className="text-sm text-gray-700 leading-relaxed max-w-[65ch] text-pretty whitespace-pre-line">
               {product.description}
             </p>
           </div>

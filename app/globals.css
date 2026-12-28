@@ -28,9 +28,15 @@ body {
 body {
   color: var(--foreground);
   background: var(--background);
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
   transition: background-color 0.2s ease, color 0.2s ease;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display), var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 button,
