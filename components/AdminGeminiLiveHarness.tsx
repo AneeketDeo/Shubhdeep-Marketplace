@@ -39,6 +39,7 @@ export function AdminGeminiLiveHarness() {
     micLevel,
     speakerMuted,
     liveModel,
+    currentPageLabel,
     configured,
     errorMessage,
     events,
@@ -126,7 +127,7 @@ export function AdminGeminiLiveHarness() {
             </span>
           </div>
           <p className="text-[10px] text-slate-300 truncate mt-0.5">
-            Model: {liveModel} • Sensitive actions blocked
+            {liveModel} • Screen: {currentPageLabel} • Sensitive blocked
           </p>
         </div>
 
@@ -301,8 +302,9 @@ export function AdminGeminiLiveHarness() {
                   Control your Admin Panel with Gemini 4 Live
                 </p>
                 <p className="text-[11px]">
-                  Try: &ldquo;Go to Orders&rdquo;, &ldquo;Check low stock items&rdquo;, or
-                  &ldquo;Go to Add Product and fill Classmate 172 page notebook MRP 60&rdquo;.
+                  Active screen: <strong>{currentPageLabel}</strong>. Try: &ldquo;Filter low stock
+                  items&rdquo;, &ldquo;Add Classmate 172 page notebook MRP 60&rdquo;, &ldquo;Show
+                  pending orders&rdquo;, or &ldquo;Find web images for this product&rdquo;.
                 </p>
               </div>
             ) : (

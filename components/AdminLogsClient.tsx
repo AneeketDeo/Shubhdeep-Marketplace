@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StructuredLogEntry } from '@/lib/utils/logger';
 import { useAppAuth } from '@/components/Providers';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
 import {
   RefreshCw,
   Trash2,
@@ -26,6 +27,7 @@ export function AdminLogsClient({
   initialExpiredCount,
 }: AdminLogsClientProps) {
   const { showToast } = useAppAuth();
+  const harness = useAdminHarness();
   const [logs, setLogs] = useState<StructuredLogEntry[]>(initialLogs);
   const [source, setSource] = useState(initialSource);
   const [expiredCount, setExpiredCount] = useState(initialExpiredCount);
@@ -62,6 +64,99 @@ export function AdminLogsClient({
       setLoading(false);
     }
   };
+
+  const logsBridgeRef = useRef({
+    logs,
+    source,
+    expiredCount,
+    level,
+    category,
+    search,
+    fetchLogs,
+  });
+  logsBridgeRef.current = {
+    logs,
+    source,
+    expiredCount,
+    level,
+    category,
+    search,
+    fetchLogs,
+  };
+
+  useEffect(() => {
+    if (!harness) return;
+    harness.registerAdminPageBridge({
+      routeKey: 'logs',
+      pageTitle: 'Application Logs',
+      getSnapshot: () => {
+        const s = logsBridgeRef.current;
+        return {
+          loadedLogsCount: s.logs.length,
+          source: s.source,
+          expiredCount: s.expiredCount,
+          activeFilters: { level: s.level, category: s.category, search: s.search },
+          recentLogs: s.logs.slice(0, 8).map((l) => ({
+            level: l.level,
+            category: l.category,
+            event: l.event,
+            message: l.message,
+          })),
+        };
+      },
+      applyFilters: (params) => {
+        const s = logsBridgeRef.current;
+        let nextLevel = s.level;
+        let nextCategory = s.category;
+        let nextSearch = s.search;
+        const applied: string[] = [];
+
+        if (params.reset) {
+          nextLevel = 'all';
+          nextCategory = 'all';
+          nextSearch = '';
+          applied.push('reset');
+        } else {
+          if (typeof params.level === 'string') {
+            const v = params.level.trim().toLowerCase();
+            if (['all', 'info', 'warn', 'error'].includes(v)) {
+              nextLevel = v;
+              applied.push(`level=${v}`);
+            }
+          }
+          if (typeof params.category === 'string' && params.category.trim()) {
+            nextCategory = params.category.trim().toLowerCase();
+            applied.push(`category=${nextCategory}`);
+          }
+          if (typeof params.query === 'string') {
+            nextSearch = params.query.trim();
+            applied.push(`search="${nextSearch}"`);
+          }
+        }
+
+        setLevel(nextLevel);
+        setCategory(nextCategory);
+        setSearch(nextSearch);
+        void s.fetchLogs(nextLevel, nextCategory, nextSearch);
+
+        return {
+          applied,
+          summary:
+            applied.length > 0
+              ? `Filtered logs (${applied.join(', ')})`
+              : 'No matching log filters provided.',
+        };
+      },
+      runAction: async (action) => {
+        if (action === 'refresh') {
+          await logsBridgeRef.current.fetchLogs();
+          return { ok: true, summary: 'Refreshed application logs.' };
+        }
+        return { ok: false, summary: `Unsupported logs action: ${action}` };
+      },
+    });
+    return () => harness.registerAdminPageBridge(null);
+  }, [harness]);
 
   const handlePruneExpired = async () => {
     if (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -25,6 +25,8 @@ import { computeProductDashboardKpis } from '@/lib/utils/productDashboard';
 import { LazyBulkUpload } from '@/components/LazyBulkUpload';
 import { LazyInvoiceUpload } from '@/components/LazyInvoiceUpload';
 import { useAppAuth } from '@/components/Providers';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
+import { matchCategoryOption } from '@/lib/utils/geminiLiveHarness';
 
 type QuickKpiFilter =
   | 'all'
@@ -48,8 +50,12 @@ export function AdminProductsClient({
 }: AdminProductsClientProps) {
   const router = useRouter();
   const { showToast } = useAppAuth();
+  const harness = useAdminHarness();
 
   const [products, setProducts] = useState<Product[]>(initialProducts);
+  useEffect(() => {
+    setProducts(initialProducts);
+  }, [initialProducts]);
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [subcategoryFilter, setSubcategoryFilter] = useState('all');
@@ -64,6 +70,135 @@ export function AdminProductsClient({
     () => computeProductDashboardKpis(products, categories, ratingSummaries),
     [products, categories, ratingSummaries]
   );
+
+  const productsBridgeRef = useRef({
+    products,
+    categories,
+    kpis,
+    searchTerm,
+    categoryFilter,
+    subcategoryFilter,
+    quickFilter,
+  });
+  productsBridgeRef.current = {
+    products,
+    categories,
+    kpis,
+    searchTerm,
+    categoryFilter,
+    subcategoryFilter,
+    quickFilter,
+  };
+
+  useEffect(() => {
+    if (!harness) return;
+    harness.registerAdminPageBridge({
+      routeKey: 'products',
+      pageTitle: 'Products Catalog',
+      getSnapshot: () => {
+        const s = productsBridgeRef.current;
+        return {
+          totalProducts: s.products.length,
+          activeFilters: {
+            searchTerm: s.searchTerm,
+            categoryFilter: s.categoryFilter,
+            subcategoryFilter: s.subcategoryFilter,
+            quickFilter: s.quickFilter,
+          },
+          kpis: {
+            lowStockCount: s.kpis.lowStockCount,
+            outOfStockCount: s.kpis.outOfStockCount,
+            missingImagesCount: s.kpis.missingImagesCount,
+            totalInventoryValue: s.kpis.totalInventoryValue,
+          },
+          sampleProducts: s.products.slice(0, 8).map((p) => ({
+            id: p.id,
+            title: p.title,
+            price: p.price,
+            stock: p.stock,
+            sku: p.sku || null,
+            imagesCount: Array.isArray(p.images) ? p.images.length : 0,
+          })),
+        };
+      },
+      applyFilters: (params) => {
+        const applied: string[] = [];
+        if (params.reset) {
+          setSearchTerm('');
+          setCategoryFilter('all');
+          setSubcategoryFilter('all');
+          setQuickFilter('all');
+          return { applied: ['reset'], summary: 'Reset all product catalog filters.' };
+        }
+        if (typeof params.query === 'string') {
+          setSearchTerm(params.query.trim());
+          applied.push(`search="${params.query.trim()}"`);
+        }
+        if (typeof params.quickFilter === 'string') {
+          const valid: QuickKpiFilter[] = [
+            'all',
+            'added_7d',
+            'low_stock',
+            'out_of_stock',
+            'discounted',
+            'missing_image',
+            'book_pub',
+          ];
+          if (valid.includes(params.quickFilter as QuickKpiFilter)) {
+            setQuickFilter(params.quickFilter as QuickKpiFilter);
+            applied.push(`quickFilter=${params.quickFilter}`);
+          }
+        }
+        if (typeof params.category === 'string' && params.category.trim()) {
+          if (params.category.trim().toLowerCase() === 'all') {
+            setCategoryFilter('all');
+            applied.push('category=all');
+          } else {
+            const matched = matchCategoryOption(
+              productsBridgeRef.current.categories,
+              params.category,
+              params.category
+            );
+            if (matched) {
+              setCategoryFilter(matched.id);
+              applied.push(`category="${matched.name}"`);
+            }
+          }
+        }
+        return {
+          applied,
+          summary:
+            applied.length > 0
+              ? `Applied ${applied.join(', ')}`
+              : 'No matching product filter parameters provided.',
+        };
+      },
+      runAction: (action, params = {}) => {
+        if (action === 'refresh') {
+          router.refresh();
+          return { ok: true, summary: 'Refreshed products catalog.' };
+        }
+        if (action === 'open_product_edit') {
+          const targetId = typeof params.targetId === 'string' ? params.targetId.trim().toLowerCase() : '';
+          const q = typeof params.query === 'string' ? params.query.trim().toLowerCase() : '';
+          const hit = productsBridgeRef.current.products.find(
+            (p) =>
+              (targetId && p.id.toLowerCase() === targetId) ||
+              (q &&
+                (p.title.toLowerCase().includes(q) ||
+                  (p.sku || '').toLowerCase() === q))
+          );
+          if (!hit) {
+            return { ok: false, summary: 'Could not find a matching product to edit.' };
+          }
+          router.push(`/admin/products/${encodeURIComponent(hit.id)}/edit`);
+          return { ok: true, summary: `Opened edit form for "${hit.title}".`, data: { productId: hit.id } };
+        }
+        return { ok: false, summary: `Unsupported products action: ${action}` };
+      },
+    });
+    return () => harness.registerAdminPageBridge(null);
+  }, [harness, router]);
 
   const availableSubcategories = useMemo(() => {
     const set = new Set<string>();

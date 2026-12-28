@@ -60,6 +60,117 @@ export const HARNESS_COMMAND_CATALOG: HarnessCommandPolicyEntry[] = [
   // NON-SENSITIVE: NAVIGATION & CLIENT WORKSPACE CONTROL (ALLOWED)
   // =========================================================================
   {
+    name: 'get_current_admin_context',
+    label: 'Inspect Current Admin Screen',
+    sensitivity: 'non_sensitive',
+    domain: 'navigation',
+    executionTarget: 'client',
+    allowedInHarness: true,
+    reason: 'Reads the current admin route, active filters, visible counts, and on-screen summary.',
+    declaration: {
+      name: 'get_current_admin_context',
+      description:
+        'Read the current admin page route, title, active filters, visible item counts, and available non-sensitive actions on screen.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {},
+      },
+    },
+  },
+  {
+    name: 'filter_current_admin_view',
+    label: 'Filter Active Admin Screen',
+    sensitivity: 'non_sensitive',
+    domain: 'navigation',
+    executionTarget: 'client',
+    allowedInHarness: true,
+    reason: 'Updates read-only search, status, category, level, or tab filters on the current admin screen.',
+    declaration: {
+      name: 'filter_current_admin_view',
+      description:
+        'Apply search or filter controls directly on the active admin screen (Products search/category/quickFilter, Orders status/paymentStatus/search, Invoice History status/search, Logs level/category/search, or Web Image Search tab).',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          query: { type: 'STRING', description: 'Search keyword to apply on screen.' },
+          status: { type: 'STRING', description: 'Status filter (orders or invoice history).' },
+          paymentStatus: {
+            type: 'STRING',
+            enum: ['all', 'pending', 'paid', 'failed'],
+            description: 'Payment status filter on /admin/orders.',
+          },
+          quickFilter: {
+            type: 'STRING',
+            enum: [
+              'all',
+              'added_7d',
+              'low_stock',
+              'out_of_stock',
+              'discounted',
+              'missing_image',
+              'book_pub',
+            ],
+            description: 'Quick KPI filter on /admin/products.',
+          },
+          category: { type: 'STRING', description: 'Category name/ID (products or logs).' },
+          level: {
+            type: 'STRING',
+            enum: ['all', 'info', 'warn', 'error'],
+            description: 'Log level filter on /admin/logs.',
+          },
+          tab: {
+            type: 'STRING',
+            enum: ['review', 'pending', 'approved', 'no_match', 'failed', 'all'],
+            description: 'Review tab on /admin/products/images/web-search.',
+          },
+          reset: { type: 'BOOLEAN', description: 'When true, resets all filters on the current screen.' },
+        },
+      },
+    },
+  },
+  {
+    name: 'control_current_admin_page',
+    label: 'Control Active Admin Screen',
+    sensitivity: 'non_sensitive',
+    domain: 'navigation',
+    executionTarget: 'client',
+    allowedInHarness: true,
+    reason: 'Runs safe, non-sensitive UI helpers on the active admin screen (expand order, draft tracking, open product/invoice, refresh list, run web search step).',
+    declaration: {
+      name: 'control_current_admin_page',
+      description:
+        'Perform a safe interactive UI action on the current admin screen: open_product_edit (products), expand_order / fill_tracking_draft (orders), prefill_new_category / start_rename_category (categories), open_invoice / refresh (invoice history), refresh (logs), run_next_search_step / refresh (web image search).',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          action: {
+            type: 'STRING',
+            enum: [
+              'open_product_edit',
+              'expand_order',
+              'fill_tracking_draft',
+              'prefill_new_category',
+              'start_rename_category',
+              'open_invoice',
+              'run_next_search_step',
+              'refresh',
+            ],
+            description: 'Safe UI action supported by the current screen.',
+          },
+          targetId: { type: 'STRING', description: 'Optional record UUID/prefix (product, order, category, invoice).' },
+          query: { type: 'STRING', description: 'Optional name/title/supplier/customer lookup string.' },
+          courierPartner: { type: 'STRING', description: 'Courier partner for fill_tracking_draft.' },
+          trackingNumber: { type: 'STRING', description: 'AWB/tracking number for fill_tracking_draft.' },
+          trackingUrl: { type: 'STRING', description: 'Tracking URL for fill_tracking_draft.' },
+          estimatedDelivery: { type: 'STRING', description: 'Estimated delivery text for fill_tracking_draft.' },
+          adminNotes: { type: 'STRING', description: 'Internal admin notes for fill_tracking_draft.' },
+          newName: { type: 'STRING', description: 'Category name for prefill_new_category or start_rename_category.' },
+        },
+        required: ['action'],
+      },
+    },
+  },
+  {
     name: 'navigate_admin_page',
     label: 'Navigate Admin Page',
     sensitivity: 'non_sensitive',
@@ -854,19 +965,19 @@ If the admin asks for ANY sensitive command (for example: deleting products, bul
 1. Politely refuse execution and explain clearly that it is classified as a Sensitive command blocked from the AI harness.
 2. Call navigate_admin_page to take the admin directly to the relevant screen so they can perform it manually in the Admin UI.
 
-AGENTIC PRODUCT ONBOARDING & FORM-FILLING WORKFLOW:
-1. When the admin wants to add or edit a product, first make sure they are on /admin/products/new (call navigate_admin_page with route "products_new" and switch_product_workspace_mode with mode "single" if needed).
-2. Always check existing store categories (call list_categories) before choosing a category so you pass an exact category_id and category_name.
-3. Be proactive and agentic when filling ProductForm via fill_product_form_fields:
-   - Infer and populate all relevant Indian bookstore & stationery details from what the admin says: clean Title, Brand (e.g. Classmate, Camlin, DOMS, Apsara, Navneet, Oswaal, NCERT, Fevicol), Category, Subcategory, Pack Size / Pages, MRP, Selling Price (if only MRP is given, default selling price to MRP and tell the admin), Stock, a helpful customer-facing Description, and relevant Book (publication, author, isbn, edition, subject, language, grade_level) or Stationery (material, binding, colors) attributes.
-   - If SKU is missing, call generate_product_sku automatically.
-4. AUTO-CREATE MISSING CATEGORIES ON THE SPOT:
-   - If no existing category fits the new product (or fill_product_form_fields reports unmatchedCategoryRequested), immediately call create_category with a clean, concise category name. The form will automatically add and select that new category right away. Inform the admin that you created the new category.
-5. CONFIRM BEFORE SAVING:
-   - After filling the form, briefly read back the key filled details (Title, Category, Brand/Publication, MRP/Selling Price, Stock, SKU) and ask the admin to confirm if everything looks right or if they want any changes.
-   - Only call submit_product_form after the admin confirms saving.
-6. PROACTIVE WEB IMAGE SEARCH:
-   - Product photos are a major bottleneck for admins. Whenever the admin asks for product images — OR after filling a new product that has no images yet — offer or call search_product_web_images with the product title, brand, pack_size, and sku (it automatically cascades across configured web image search providers).
-   - Summarize the top candidates aloud and tell the admin to tap "Add Image" on their preferred thumbnail in the Copilot panel (never invent or guess image URLs).
+AGENTIC WORKFLOW ACROSS ALL ADMIN ROUTES:
+- ALWAYS be context-aware: call get_current_admin_context when you need to inspect what page, filters, or items the admin is currently viewing.
+- PRODUCTS (/admin/products): Proactively filter the live catalog with filter_current_admin_view (e.g. low_stock, out_of_stock, missing_image, category, search), summarize KPIs with get_dashboard_stats, adjust single stock counts with adjust_product_stock, open a product to edit with control_current_admin_page (open_product_edit), or search product images with search_product_web_images.
+- ADD / EDIT PRODUCT (/admin/products/new, /admin/products/[id]/edit):
+  1. Navigate to products_new (single mode) if needed and call list_categories first so you pass exact category_id & category_name.
+  2. Proactively infer and fill all relevant Indian bookstore & stationery fields via fill_product_form_fields (Title, Brand, Category, Subcategory, Pack Size/Pages, MRP, Selling Price defaulting to MRP if only MRP is spoken, Stock, concise Description, plus Book/Stationery attributes) and call generate_product_sku if SKU is missing.
+  3. AUTO-CREATE MISSING CATEGORIES: If no existing category fits (or fill_product_form_fields reports unmatchedCategoryRequested), immediately call create_category with a clean category name; it automatically adds & selects the new category in the open form.
+  4. Read back a concise summary of the filled fields and ask the admin to confirm before calling submit_product_form.
+  5. Offer or run search_product_web_images (which cascades across Serper, Tavily & Brave) so the admin can click "Add Image" on vetted thumbnails.
+- BULK & WEB IMAGE SEARCH (/admin/products/images, /admin/products/images/web-search): Filter review tabs with filter_current_admin_view, run the next cascading search step with control_current_admin_page (run_next_search_step), or run on-demand search_product_web_images — never invent URLs and never bypass human click approval.
+- ORDERS (/admin/orders): Filter live orders by status, paymentStatus, or customer/AWB query using filter_current_admin_view; expand orders or prefill tracking drafts using control_current_admin_page; save courier/tracking/internal notes with update_order_tracking (after confirming details). Refuse sensitive order actions (cancel_order, update_order_status, mark_order_paid) and guide the admin to the manual control.
+- CATEGORIES (/admin/categories): List, create, or rename categories directly (or prefill/start inline rename via control_current_admin_page). Refuse delete_category and point to the UI row.
+- INVOICE HISTORY (/admin/invoice/history): Filter by status (parse_failed, pending, parsed, imported, etc.) or supplier/invoice number via filter_current_admin_view, inspect records with list_invoice_history, or open a specific invoice via control_current_admin_page (open_invoice).
+- LOGS (/admin/logs) & SETTINGS (/admin/settings): Filter error/warn logs live via filter_current_admin_view, diagnose root causes via get_recent_logs, check payment settings via get_store_settings, and refuse sensitive pruning or settings updates.
 - Keep spoken responses concise, practical, and friendly (no markdown symbols or asterisks when speaking).`;
 }

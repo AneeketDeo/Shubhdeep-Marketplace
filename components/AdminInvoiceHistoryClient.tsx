@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { InvoiceDocumentStatus, InvoiceHistoryRow } from '@/lib/actions/invoiceTracking';
 import { useAppAuth } from '@/components/Providers';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
 
 const STATUS_LABELS: Record<string, string> = {
   all: 'All Invoices',
@@ -47,7 +49,9 @@ export function AdminInvoiceHistoryClient({
   initialCounts: Record<string, number>;
   migrationMissing?: string | null;
 }) {
+  const router = useRouter();
   const { showToast } = useAppAuth();
+  const harness = useAdminHarness();
   const [rows, setRows] = useState<InvoiceHistoryRow[]>(initialRows);
   const [counts, setCounts] = useState<Record<string, number>>(initialCounts);
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -91,6 +95,86 @@ export function AdminInvoiceHistoryClient({
       setRefreshing(false);
     }
   };
+
+  const invoiceBridgeRef = useRef({
+    rows,
+    counts,
+    statusFilter,
+    search,
+    handleRefresh,
+  });
+  invoiceBridgeRef.current = { rows, counts, statusFilter, search, handleRefresh };
+
+  useEffect(() => {
+    if (!harness) return;
+    harness.registerAdminPageBridge({
+      routeKey: 'invoice_history',
+      pageTitle: 'Invoice History',
+      getSnapshot: () => {
+        const s = invoiceBridgeRef.current;
+        return {
+          totalInvoices: s.rows.length,
+          countsByStatus: s.counts,
+          activeFilters: { statusFilter: s.statusFilter, search: s.search },
+          recentInvoices: s.rows.slice(0, 8).map((r) => ({
+            id: r.id,
+            supplier_name: r.supplier_name,
+            invoice_number: r.invoice_number,
+            status: r.status,
+            page_number: r.page_number,
+          })),
+        };
+      },
+      applyFilters: (params) => {
+        const applied: string[] = [];
+        if (params.reset) {
+          setStatusFilter('all');
+          setSearch('');
+          return { applied: ['reset'], summary: 'Reset invoice history filters.' };
+        }
+        if (typeof params.status === 'string' && params.status.trim() in STATUS_LABELS) {
+          const v = params.status.trim();
+          setStatusFilter(v);
+          applied.push(`status=${v}`);
+        }
+        if (typeof params.query === 'string') {
+          setSearch(params.query.trim());
+          applied.push(`search="${params.query.trim()}"`);
+        }
+        return {
+          applied,
+          summary:
+            applied.length > 0 ? `Applied ${applied.join(', ')}` : 'No matching invoice filters.',
+        };
+      },
+      runAction: async (action, params = {}) => {
+        if (action === 'refresh') {
+          await invoiceBridgeRef.current.handleRefresh();
+          return { ok: true, summary: 'Refreshed invoice history.' };
+        }
+        if (action === 'open_invoice') {
+          const tid = typeof params.targetId === 'string' ? params.targetId.trim().toLowerCase() : '';
+          const q = typeof params.query === 'string' ? params.query.trim().toLowerCase() : '';
+          const hit = invoiceBridgeRef.current.rows.find(
+            (r) =>
+              (tid && (r.id.toLowerCase() === tid || r.id.toLowerCase().startsWith(tid))) ||
+              (q &&
+                ((r.supplier_name || '').toLowerCase().includes(q) ||
+                  (r.invoice_number || '').toLowerCase().includes(q)))
+          );
+          if (!hit) return { ok: false, summary: 'Matching invoice record not found.' };
+          router.push(`/admin/invoice/history/${encodeURIComponent(hit.id)}`);
+          return {
+            ok: true,
+            summary: `Opened invoice ${hit.invoice_number || hit.id.slice(0, 8)}.`,
+            data: { invoiceId: hit.id },
+          };
+        }
+        return { ok: false, summary: `Unsupported invoice history action: ${action}` };
+      },
+    });
+    return () => harness.registerAdminPageBridge(null);
+  }, [harness, router]);
 
   const handleRunCleanup = async () => {
     setCleaningUp(true);

@@ -25,6 +25,7 @@ import {
   matchProductByFilenameOrSku,
 } from '@/lib/utils/productImageMatching';
 import { useAppAuth } from '@/components/Providers';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
 
 type MatchSource = 'sku' | 'filename' | 'ai' | 'manual' | 'unmatched';
 type UploadState = 'idle' | 'uploading' | 'done' | 'failed';
@@ -74,6 +75,7 @@ function formatFileKb(bytes: number): string {
 
 export function AdminBulkProductImagesClient({ initialProducts }: Props) {
   const { showToast } = useAppAuth();
+  const harness = useAdminHarness();
   const [catalog, setCatalog] = useState<AdminCatalogImageProduct[]>(initialProducts);
   const [catalogTab, setCatalogTab] = useState<'missing' | 'all'>('missing');
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -114,6 +116,62 @@ export function AdminBulkProductImagesClient({ initialProducts }: Props) {
     }, 1000);
     return () => clearInterval(timer);
   }, [aiCooldownSeconds]);
+
+  const bulkImagesBridgeRef = useRef({
+    catalog,
+    catalogTab,
+    catalogSearch,
+    queue,
+  });
+  bulkImagesBridgeRef.current = { catalog, catalogTab, catalogSearch, queue };
+
+  useEffect(() => {
+    if (!harness) return;
+    harness.registerAdminPageBridge({
+      routeKey: 'products_images',
+      pageTitle: 'Bulk Product Images',
+      getSnapshot: () => {
+        const s = bulkImagesBridgeRef.current;
+        const missingCount = s.catalog.filter(
+          (p) => !Array.isArray(p.images) || p.images.length === 0
+        ).length;
+        return {
+          totalProducts: s.catalog.length,
+          missingImagesCount: missingCount,
+          catalogTab: s.catalogTab,
+          catalogSearch: s.catalogSearch,
+          queuedPhotosCount: s.queue.length,
+          confirmedQueueCount: s.queue.filter((q) => q.confirmed).length,
+        };
+      },
+      applyFilters: (params) => {
+        const applied: string[] = [];
+        if (params.reset) {
+          setCatalogTab('missing');
+          setCatalogSearch('');
+          return { applied: ['reset'], summary: 'Reset bulk image catalog filters.' };
+        }
+        const tabRaw = String(params.tab || params.quickFilter || '').trim().toLowerCase();
+        if (tabRaw === 'missing' || tabRaw === 'missing_image') {
+          setCatalogTab('missing');
+          applied.push('tab=missing');
+        } else if (tabRaw === 'all') {
+          setCatalogTab('all');
+          applied.push('tab=all');
+        }
+        if (typeof params.query === 'string') {
+          setCatalogSearch(params.query.trim());
+          applied.push(`search="${params.query.trim()}"`);
+        }
+        return {
+          applied,
+          summary:
+            applied.length > 0 ? `Applied ${applied.join(', ')}` : 'No matching filter applied.',
+        };
+      },
+    });
+    return () => harness.registerAdminPageBridge(null);
+  }, [harness]);
 
   const productById = useMemo(() => {
     const map = new Map<string, AdminCatalogImageProduct>();

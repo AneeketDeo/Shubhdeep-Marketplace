@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Order, OrderStatus, PaymentStatus } from '@/lib/types/database';
 import { OrderStatusSelect } from '@/components/OrderStatusSelect';
@@ -14,6 +14,7 @@ import {
   computeOrderDashboardKpis,
 } from '@/lib/utils/orderManagement';
 import { useAppAuth } from '@/components/Providers';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
 import {
   ChevronDown,
   ChevronUp,
@@ -45,8 +46,12 @@ const STATUS_TABS: Array<{ label: string; value: 'all' | OrderStatus }> = [
 export function AdminOrdersList({ orders: initialOrders }: AdminOrdersListProps) {
   const router = useRouter();
   const { showToast } = useAppAuth();
+  const harness = useAdminHarness();
 
   const [orders, setOrders] = useState<Order[]>(initialOrders);
+  useEffect(() => {
+    setOrders(initialOrders);
+  }, [initialOrders]);
   const [filter, setFilter] = useState<'all' | OrderStatus>('all');
   const [paymentFilter, setPaymentFilter] = useState<'all' | PaymentStatus>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -69,6 +74,151 @@ export function AdminOrdersList({ orders: initialOrders }: AdminOrdersListProps)
   const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
 
   const kpis = useMemo(() => computeOrderDashboardKpis(orders), [orders]);
+
+  const ordersBridgeRef = useRef({
+    orders,
+    kpis,
+    filter,
+    paymentFilter,
+    searchTerm,
+    expandedId,
+  });
+  ordersBridgeRef.current = {
+    orders,
+    kpis,
+    filter,
+    paymentFilter,
+    searchTerm,
+    expandedId,
+  };
+
+  useEffect(() => {
+    if (!harness) return;
+    harness.registerAdminPageBridge({
+      routeKey: 'orders',
+      pageTitle: 'Orders Management',
+      getSnapshot: () => {
+        const s = ordersBridgeRef.current;
+        return {
+          totalOrders: s.orders.length,
+          activeFilters: {
+            status: s.filter,
+            paymentStatus: s.paymentFilter,
+            searchTerm: s.searchTerm,
+          },
+          expandedOrderId: s.expandedId,
+          kpis: s.kpis,
+          recentOrders: s.orders.slice(0, 8).map((o) => ({
+            id: o.id,
+            status: o.status,
+            payment_status: o.payment_status,
+            total_amount: o.total_amount,
+            customer: o.address?.full_name || o.customer_email || null,
+            tracking_number: o.tracking_number || null,
+          })),
+        };
+      },
+      applyFilters: (params) => {
+        const applied: string[] = [];
+        if (params.reset) {
+          setFilter('all');
+          setPaymentFilter('all');
+          setSearchTerm('');
+          return { applied: ['reset'], summary: 'Reset all order filters.' };
+        }
+        if (typeof params.status === 'string') {
+          const v = params.status.trim().toLowerCase();
+          if (['all', 'pending', 'shipped', 'delivered', 'cancelled'].includes(v)) {
+            setFilter(v as 'all' | OrderStatus);
+            applied.push(`status=${v}`);
+          }
+        }
+        if (typeof params.paymentStatus === 'string') {
+          const v = params.paymentStatus.trim().toLowerCase();
+          if (['all', 'pending', 'paid', 'failed'].includes(v)) {
+            setPaymentFilter(v as 'all' | PaymentStatus);
+            applied.push(`paymentStatus=${v}`);
+          }
+        }
+        if (typeof params.query === 'string') {
+          setSearchTerm(params.query.trim());
+          applied.push(`search="${params.query.trim()}"`);
+        }
+        return {
+          applied,
+          summary:
+            applied.length > 0 ? `Applied ${applied.join(', ')}` : 'No matching order filters.',
+        };
+      },
+      runAction: (action, params = {}) => {
+        if (action === 'refresh') {
+          router.refresh();
+          return { ok: true, summary: 'Refreshed orders list.' };
+        }
+        const findOrder = () => {
+          const tid = typeof params.targetId === 'string' ? params.targetId.trim().toLowerCase() : '';
+          const q = typeof params.query === 'string' ? params.query.trim().toLowerCase() : '';
+          return ordersBridgeRef.current.orders.find(
+            (o) =>
+              (tid && (o.id.toLowerCase() === tid || o.id.toLowerCase().startsWith(tid))) ||
+              (q &&
+                (o.id.toLowerCase().includes(q) ||
+                  (o.address?.full_name || '').toLowerCase().includes(q) ||
+                  (o.tracking_number || '').toLowerCase().includes(q)))
+          );
+        };
+        if (action === 'expand_order') {
+          const hit = findOrder();
+          if (!hit) return { ok: false, summary: 'Order not found on current list.' };
+          setExpandedId(hit.id);
+          return { ok: true, summary: `Expanded order ${hit.id.slice(0, 8)}.`, data: { orderId: hit.id } };
+        }
+        if (action === 'fill_tracking_draft') {
+          const hit = findOrder();
+          if (!hit) return { ok: false, summary: 'Order not found for tracking draft.' };
+          setExpandedId(hit.id);
+          setDrafts((prev) => {
+            const base = prev[hit.id] || {
+              courierPartner: hit.courier_partner || '',
+              trackingNumber: hit.tracking_number || '',
+              trackingUrl: hit.tracking_url || '',
+              estimatedDelivery: hit.estimated_delivery || '',
+              adminNotes: hit.admin_notes || '',
+              paymentStatus: hit.payment_status,
+            };
+            return {
+              ...prev,
+              [hit.id]: {
+                ...base,
+                ...(typeof params.courierPartner === 'string'
+                  ? { courierPartner: params.courierPartner }
+                  : {}),
+                ...(typeof params.trackingNumber === 'string'
+                  ? { trackingNumber: params.trackingNumber }
+                  : {}),
+                ...(typeof params.trackingUrl === 'string'
+                  ? { trackingUrl: params.trackingUrl }
+                  : {}),
+                ...(typeof params.estimatedDelivery === 'string'
+                  ? { estimatedDelivery: params.estimatedDelivery }
+                  : {}),
+                ...(typeof params.adminNotes === 'string'
+                  ? { adminNotes: params.adminNotes }
+                  : {}),
+              },
+            };
+          });
+          return {
+            ok: true,
+            summary: `Prepared tracking draft on order ${hit.id.slice(0, 8)} for review.`,
+            data: { orderId: hit.id },
+          };
+        }
+        return { ok: false, summary: `Unsupported orders action: ${action}` };
+      },
+    });
+    return () => harness.registerAdminPageBridge(null);
+  }, [harness, router]);
 
   const filteredOrders = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();

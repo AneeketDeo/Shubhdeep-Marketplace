@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Category } from '@/lib/types/database';
 import { createCategory, updateCategory, deleteCategory } from '@/lib/actions/admin';
 import { useAppAuth } from '@/components/Providers';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
+import { matchCategoryOption } from '@/lib/utils/geminiLiveHarness';
 import { Plus, Edit, Trash2, Check, X } from 'lucide-react';
 
 type CategoryManagerProps = {
@@ -14,10 +16,53 @@ type CategoryManagerProps = {
 export function CategoryManager({ categories }: CategoryManagerProps) {
   const router = useRouter();
   const { showToast } = useAppAuth();
+  const harness = useAdminHarness();
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const catBridgeRef = useRef({ categories, newName, editingId, editingName });
+  catBridgeRef.current = { categories, newName, editingId, editingName };
+
+  useEffect(() => {
+    if (!harness) return;
+    harness.registerAdminPageBridge({
+      routeKey: 'categories',
+      pageTitle: 'Categories Management',
+      getSnapshot: () => ({
+        totalCategories: catBridgeRef.current.categories.length,
+        categories: catBridgeRef.current.categories.map((c) => ({ id: c.id, name: c.name })),
+        draftNewName: catBridgeRef.current.newName,
+        editingCategoryId: catBridgeRef.current.editingId,
+      }),
+      runAction: (action, params = {}) => {
+        if (action === 'refresh') {
+          router.refresh();
+          return { ok: true, summary: 'Refreshed categories list.' };
+        }
+        if (action === 'prefill_new_category') {
+          const val = String(params.newName || params.query || '').trim();
+          if (!val) return { ok: false, summary: 'Category name is required.' };
+          setNewName(val);
+          return { ok: true, summary: `Prefilled new category input with "${val}".` };
+        }
+        if (action === 'start_rename_category') {
+          const hit = matchCategoryOption(
+            catBridgeRef.current.categories,
+            params.targetId,
+            params.query
+          );
+          if (!hit) return { ok: false, summary: 'Matching category not found.' };
+          setEditingId(hit.id);
+          setEditingName(String(params.newName || hit.name).trim());
+          return { ok: true, summary: `Opened inline rename for "${hit.name}".`, data: hit };
+        }
+        return { ok: false, summary: `Unsupported categories action: ${action}` };
+      },
+    });
+    return () => harness.registerAdminPageBridge(null);
+  }, [harness, router]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();

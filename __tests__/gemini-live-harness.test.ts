@@ -474,6 +474,9 @@ describe('Gemini 4 Live Harness API routes: auth, ephemeral token isolation, and
 
     const declNames = HARNESS_ALLOWED_DECLARATIONS.map((d) => d.name);
     expect(declNames).toContain('search_product_web_images');
+    expect(declNames).toContain('get_current_admin_context');
+    expect(declNames).toContain('filter_current_admin_view');
+    expect(declNames).toContain('control_current_admin_page');
     expect(declNames).not.toContain('approve_web_image');
   });
 

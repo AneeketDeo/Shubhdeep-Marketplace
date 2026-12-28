@@ -24,6 +24,7 @@ import {
   WebImageSearchRunRecord,
 } from '@/lib/utils/webImageSearchTypes';
 import { useAppAuth } from '@/components/Providers';
+import { useAdminHarness } from '@/components/AdminHarnessProvider';
 
 type Props = {
   initialRun: WebImageSearchRunRecord | null;
@@ -39,6 +40,7 @@ export function AdminWebImageSearchClient({
   initialLoadError = null,
 }: Props) {
   const { showToast } = useAppAuth();
+  const harness = useAdminHarness();
   const [run, setRun] = useState<WebImageSearchRunRecord | null>(initialRun);
   const [items, setItems] = useState<WebImageSearchItemRecord[]>(initialItems);
   const [loadError, setLoadError] = useState<string | null>(initialLoadError);
@@ -213,6 +215,88 @@ export function AdminWebImageSearchClient({
       }
     }
   };
+
+  const webSearchBridgeRef = useRef({
+    run,
+    items,
+    stats,
+    filterTab,
+    runSearchForItem,
+    refreshRunState,
+  });
+  webSearchBridgeRef.current = {
+    run,
+    items,
+    stats,
+    filterTab,
+    runSearchForItem,
+    refreshRunState,
+  };
+
+  useEffect(() => {
+    if (!harness) return;
+    harness.registerAdminPageBridge({
+      routeKey: 'web_image_search',
+      pageTitle: 'Web Image Search',
+      getSnapshot: () => {
+        const s = webSearchBridgeRef.current;
+        return {
+          hasActiveRun: Boolean(s.run),
+          runId: s.run?.id || null,
+          runStatus: s.run?.status || null,
+          searchCallsUsed: s.run?.search_calls_used ?? 0,
+          maxSearchCalls: s.run?.max_search_calls ?? DEFAULT_WEB_SEARCH_MAX_SEARCH_CALLS,
+          aiCallsUsed: s.run?.ai_calls_used ?? 0,
+          maxAiCalls: s.run?.max_ai_calls ?? DEFAULT_WEB_SEARCH_MAX_AI_CALLS,
+          filterTab: s.filterTab,
+          stats: s.stats,
+          sampleItems: s.items.slice(0, 8).map((item) => ({
+            id: item.id,
+            productId: item.product_id,
+            title: item.product?.title || item.default_query,
+            status: item.status,
+            candidatesCount: item.candidates_json.length,
+          })),
+        };
+      },
+      applyFilters: (params) => {
+        if (params.reset) {
+          setFilterTab('review');
+          return { applied: ['reset'], summary: 'Switched back to Review Ready tab.' };
+        }
+        const tabRaw = String(params.tab || params.status || '').trim().toLowerCase();
+        const valid: FilterTab[] = ['review', 'pending', 'approved', 'no_match', 'failed', 'all'];
+        if (valid.includes(tabRaw as FilterTab)) {
+          setFilterTab(tabRaw as FilterTab);
+          return { applied: [`tab=${tabRaw}`], summary: `Switched Web Image Search tab to ${tabRaw}.` };
+        }
+        return { applied: [], summary: 'No matching web image search tab provided.' };
+      },
+      runAction: async (action, params = {}) => {
+        const s = webSearchBridgeRef.current;
+        if (!s.run) {
+          return { ok: false, summary: 'No active web image search trial run yet.' };
+        }
+        if (action === 'refresh') {
+          await s.refreshRunState(s.run.id);
+          return { ok: true, summary: 'Refreshed web image search trial state.' };
+        }
+        if (action === 'run_next_search_step') {
+          const targetId = typeof params.targetId === 'string' ? params.targetId.trim() || undefined : undefined;
+          const editedQuery = typeof params.query === 'string' ? params.query.trim() || undefined : undefined;
+          const more = await s.runSearchForItem(targetId, editedQuery);
+          return {
+            ok: true,
+            summary: more
+              ? 'Ran web image search step and refreshed candidates.'
+              : 'Search step completed (no more pending items or paused).',
+          };
+        }
+        return { ok: false, summary: `Unsupported web image search action: ${action}` };
+      },
+    });
+    return () => harness.registerAdminPageBridge(null);
+  }, [harness]);
 
   const handleRunBatchSearch = async () => {
     if (!run) return;

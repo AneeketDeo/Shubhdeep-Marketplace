@@ -66,12 +66,29 @@ export type ProductFormBridge = {
   submitForm: () => { submitted: boolean; message: string };
 };
 
+export type AdminPageBridge = {
+  routeKey: string;
+  pageTitle: string;
+  getSnapshot: () => Record<string, unknown>;
+  applyFilters?: (params: Record<string, unknown>) => {
+    applied: string[];
+    summary: string;
+  };
+  runAction?: (
+    action: string,
+    params?: Record<string, unknown>
+  ) =>
+    | Promise<{ ok: boolean; summary: string; data?: unknown }>
+    | { ok: boolean; summary: string; data?: unknown };
+};
+
 export type AdminHarnessContextValue = {
   status: 'idle' | 'connecting' | 'live' | 'error';
   micActive: boolean;
   micLevel: number;
   speakerMuted: boolean;
   liveModel: string;
+  currentPageLabel: string;
   configured: boolean | null;
   errorMessage: string | null;
   events: HarnessTimelineEvent[];
@@ -90,6 +107,7 @@ export type AdminHarnessContextValue = {
   clearEvents: () => void;
   registerWorkspaceBridge: (bridge: ProductWorkspaceBridge | null) => void;
   registerProductFormBridge: (bridge: ProductFormBridge | null) => void;
+  registerAdminPageBridge: (bridge: AdminPageBridge | null) => void;
 };
 
 const AdminHarnessContext = createContext<AdminHarnessContextValue | null>(null);
@@ -112,6 +130,7 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [events, setEvents] = useState<HarnessTimelineEvent[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [registeredPageTitle, setRegisteredPageTitle] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioBridgeRef = useRef<GeminiLiveAudioBridge | null>(null);
@@ -119,7 +138,34 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
   const pendingInitialTextRef = useRef<string | null>(null);
   const workspaceBridgeRef = useRef<ProductWorkspaceBridge | null>(null);
   const productFormBridgeRef = useRef<ProductFormBridge | null>(null);
+  const pageBridgeRef = useRef<AdminPageBridge | null>(null);
   const pathnameRef = useRef(pathname);
+
+  const currentPageLabel =
+    registeredPageTitle ||
+    (pathname.startsWith('/admin/products/new')
+      ? 'Add Product'
+      : pathname.includes('/edit')
+        ? 'Edit Product'
+        : pathname.startsWith('/admin/products/images/web-search')
+          ? 'Web Image Search'
+          : pathname.startsWith('/admin/products/images')
+            ? 'Bulk Product Images'
+            : pathname.startsWith('/admin/products')
+              ? 'Products Catalog'
+              : pathname.startsWith('/admin/orders')
+                ? 'Orders'
+                : pathname.startsWith('/admin/categories')
+                  ? 'Categories'
+                  : pathname.startsWith('/admin/invoice/history')
+                    ? 'Invoice History'
+                    : pathname.startsWith('/admin/logs')
+                      ? 'Application Logs'
+                      : pathname.startsWith('/admin/settings')
+                        ? 'Store Settings'
+                        : 'Admin Panel');
+  const currentPageLabelRef = useRef(currentPageLabel);
+  currentPageLabelRef.current = currentPageLabel;
 
   const sendRealtimeAudioChunk = useCallback((ws: WebSocket, base64Pcm: string) => {
     if (ws.readyState !== WebSocket.OPEN || !setupCompleteRef.current) return;
@@ -226,6 +272,56 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
       // 2. Client UI / Navigation tools
       if (policy.executionTarget === 'client') {
         switch (fnName) {
+          case 'get_current_admin_context': {
+            const bridge = pageBridgeRef.current;
+            const snapshot = bridge ? bridge.getSnapshot() : {};
+            return {
+              ok: true,
+              pathname: pathnameRef.current,
+              routeKey: bridge?.routeKey || pathnameRef.current,
+              pageTitle: bridge?.pageTitle || currentPageLabelRef.current,
+              hasActiveProductForm: Boolean(productFormBridgeRef.current),
+              hasFilterBridge: Boolean(bridge?.applyFilters),
+              hasActionBridge: Boolean(bridge?.runAction),
+              snapshot,
+            };
+          }
+
+          case 'filter_current_admin_view': {
+            const bridge = pageBridgeRef.current;
+            if (!bridge?.applyFilters) {
+              return {
+                ok: false,
+                error: `The current screen (${pathnameRef.current}) does not expose interactive filters. Navigate to Products, Orders, Invoice History, Logs, or Web Image Search first.`,
+              };
+            }
+            const res = bridge.applyFilters(args);
+            appendEvent({
+              kind: 'tool',
+              title: `Filtered ${bridge.pageTitle}`,
+              detail: res.summary,
+            });
+            return { ok: true, pageTitle: bridge.pageTitle, ...res };
+          }
+
+          case 'control_current_admin_page': {
+            const bridge = pageBridgeRef.current;
+            const action = String(args.action || '').trim();
+            if (!bridge?.runAction) {
+              return {
+                ok: false,
+                error: `No interactive page action bridge is mounted on ${pathnameRef.current}.`,
+              };
+            }
+            const res = await bridge.runAction(action, args);
+            appendEvent({
+              kind: res.ok ? 'tool' : 'error',
+              title: `${bridge.pageTitle}: ${action}`,
+              detail: res.summary,
+            });
+            return { ...res, pageTitle: bridge.pageTitle, action };
+          }
+
           case 'navigate_admin_page': {
             const routeKey = String(args.route || 'products') as AdminRouteKey;
             const productId = typeof args.productId === 'string' ? args.productId.trim() : '';
@@ -361,6 +457,7 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
             true
           );
         }
+        router.refresh();
         appendEvent({
           kind: 'tool',
           title: resPayload.alreadyExisted
@@ -368,6 +465,15 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
             : `Created & Selected Category: ${String(resPayload.name || '')}`,
         });
         return payload;
+      }
+
+      if (
+        fnName === 'update_category' ||
+        fnName === 'adjust_product_stock' ||
+        fnName === 'update_order_tracking' ||
+        fnName === 'create_product'
+      ) {
+        router.refresh();
       }
 
       if (fnName === 'search_product_web_images' && resPayload) {
@@ -775,6 +881,11 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
     productFormBridgeRef.current = bridge;
   }, []);
 
+  const registerAdminPageBridge = useCallback((bridge: AdminPageBridge | null) => {
+    pageBridgeRef.current = bridge;
+    setRegisteredPageTitle(bridge?.pageTitle || null);
+  }, []);
+
   return (
     <AdminHarnessContext.Provider
       value={{
@@ -783,6 +894,7 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
         micLevel,
         speakerMuted,
         liveModel,
+        currentPageLabel,
         configured,
         errorMessage,
         events,
@@ -797,6 +909,7 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
         clearEvents,
         registerWorkspaceBridge,
         registerProductFormBridge,
+        registerAdminPageBridge,
       }}
     >
       {children}

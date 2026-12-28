@@ -637,10 +637,34 @@ export function ProductForm({
         return { submitted: true, message: 'Submitted ProductForm for validation & save.' };
       },
     });
+    harness.registerAdminPageBridge({
+      routeKey: product ? 'products_edit' : 'products_new',
+      pageTitle: product ? `Edit Product: ${product.title}` : 'Add New Product',
+      getSnapshot: () => ({
+        mode: product ? 'edit' : 'create',
+        productId: product?.id || null,
+        title: watch('title') || '',
+        price: watch('price') ?? null,
+        mrp: watch('mrp') ?? null,
+        stock: watch('stock') ?? null,
+        sku: watch('sku') || '',
+        brand: watch('brand') || '',
+        categoryId: watch('category_id') || '',
+        categoryName:
+          availableCategoriesRef.current.find((c) => c.id === watch('category_id'))?.name || null,
+        subcategory: watch('subcategory') || '',
+        imagesCount: imagesRef.current.length,
+        availableCategories: availableCategoriesRef.current.map((c) => ({
+          id: c.id,
+          name: c.name,
+        })),
+      }),
+    });
     return () => {
       harness.registerProductFormBridge(null);
+      harness.registerAdminPageBridge(null);
     };
-  }, [existingProducts, harness, setValue, showToast, watch]);
+  }, [existingProducts, harness, product, setValue, showToast, watch]);
 
   const parsedColors = enableVariants ? parseVariantListInput(colorsInput) : [];
   const parsedSizes = enableVariants ? parseVariantListInput(sizesInput) : [];
