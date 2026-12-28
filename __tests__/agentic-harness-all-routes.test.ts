@@ -297,7 +297,20 @@ describe('Unit — Live Audio Bridge & Wire Protocol Verification', () => {
     expect(providerSrc).toContain("mimeType: 'audio/pcm;rate=16000'");
     expect(providerSrc).toContain('audioStreamEnd: true');
     expect(providerSrc).toContain('setupCompleteRef.current');
+    expect(providerSrc).toContain('pendingNavigationTargetRef');
+    expect(providerSrc).toContain('pendingRouteActionsRef');
+    expect(providerSrc).toContain('appendStreamingEvent');
+    expect(providerSrc).toContain('closeOpenStreams');
     expect(providerSrc).not.toContain('mediaChunks');
+
+    const drawerSrc = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'AdminGeminiLiveHarness.tsx'),
+      'utf8'
+    );
+    expect(drawerSrc).toContain('z-[60]');
+    expect(drawerSrc).toContain('max-h-[min(78vh,calc(100vh-5.5rem))]');
+    expect(drawerSrc).toContain('messagesEndRef.current?.scrollIntoView');
+    expect(drawerSrc).toContain('aria-label="Gemini 4 Live Harness"');
   });
 });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Bot,
@@ -30,6 +30,15 @@ export function AdminGeminiLiveHarness() {
   const [inputText, setInputText] = useState('');
   const [attachingUrl, setAttachingUrl] = useState<string | null>(null);
   const [attachedUrls, setAttachedUrls] = useState<Record<string, boolean>>({});
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const eventCount = harness?.events.length ?? 0;
+  const lastEventDetailLen = harness?.events[eventCount - 1]?.detail?.length ?? 0;
+  const isDrawerOpen = Boolean(harness?.drawerOpen);
+
+  useEffect(() => {
+    if (!isDrawerOpen || tab !== 'session') return;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [eventCount, lastEventDetailLen, tab, isDrawerOpen]);
 
   if (!harness) return null;
 
@@ -83,8 +92,8 @@ export function AdminGeminiLiveHarness() {
       <button
         type="button"
         onClick={() => setDrawerOpen(true)}
-        aria-label="Open Gemini 4 Live Admin Harness"
-        className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 px-4 py-2.5 rounded-full shadow-lg border border-indigo-200 bg-indigo-900 text-white text-xs sm:text-sm font-semibold hover:bg-indigo-800 transition"
+        aria-label="Gemini 4 Live Harness"
+        className="fixed bottom-4 right-4 z-[60] inline-flex items-center gap-2 px-4 py-2.5 rounded-full shadow-lg border border-indigo-200 bg-indigo-900 text-white text-xs sm:text-sm font-semibold hover:bg-indigo-800 transition"
       >
         <Bot className="h-4 w-4 text-amber-300" />
         <span>Gemini 4 Live Harness</span>
@@ -98,7 +107,7 @@ export function AdminGeminiLiveHarness() {
   return (
     <aside
       aria-label="Gemini 4 Live Admin Harness"
-      className="fixed bottom-3 right-3 z-40 w-[calc(100vw-1.5rem)] sm:w-[420px] max-h-[82vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden"
+      className="fixed bottom-3 right-3 z-[60] w-[calc(100vw-1.5rem)] sm:w-[420px] max-h-[min(78vh,calc(100vh-5.5rem))] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden"
     >
       {/* Header */}
       <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2">
@@ -417,6 +426,7 @@ export function AdminGeminiLiveHarness() {
                 </div>
               ))
             )}
+            <div ref={messagesEndRef} />
           </div>
 
           <form

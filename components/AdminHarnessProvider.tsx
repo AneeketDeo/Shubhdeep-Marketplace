@@ -39,6 +39,7 @@ export type HarnessTimelineEvent = {
   detail?: string;
   fallbackRoute?: string;
   timestamp: string;
+  streamOpen?: boolean;
   imageCandidates?: HarnessWebImageCandidate[];
   imageTargetProductId?: string | null;
   imageTargetProductTitle?: string;
@@ -139,6 +140,10 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
   const workspaceBridgeRef = useRef<ProductWorkspaceBridge | null>(null);
   const productFormBridgeRef = useRef<ProductFormBridge | null>(null);
   const pageBridgeRef = useRef<AdminPageBridge | null>(null);
+  const pendingNavigationTargetRef = useRef<{ routeKey: string; startedAt: number } | null>(null);
+  const pendingRouteActionsRef = useRef<
+    Array<{ routeKey: string; type: 'filter' | 'action'; args: Record<string, unknown> }>
+  >([]);
   const pathnameRef = useRef(pathname);
 
   const currentPageLabel =
@@ -193,9 +198,10 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
   const appendEvent = useCallback(
     (entry: Omit<HarnessTimelineEvent, 'id' | 'timestamp'>) => {
       setEvents((prev) => [
-        ...prev.slice(-60),
+        ...prev.slice(-60).map((e) => (e.streamOpen ? { ...e, streamOpen: false } : e)),
         {
           ...entry,
+          streamOpen: false,
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           timestamp: new Date().toLocaleTimeString(),
         },
@@ -203,6 +209,52 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
     },
     []
   );
+
+  const appendStreamingEvent = useCallback(
+    (kind: 'user' | 'assistant', title: string, rawChunk: string) => {
+      const chunk = rawChunk.replace(/\r/g, '');
+      if (!chunk.trim()) return;
+      setEvents((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.streamOpen && last.kind === kind && last.title === title) {
+          const prevText = last.detail || '';
+          const needsSpace =
+            prevText.length > 0 &&
+            !/[\s(\[-]$/.test(prevText) &&
+            !/^[\s.,!?;:)\]]/.test(chunk);
+          const merged = `${prevText}${needsSpace ? ' ' : ''}${chunk.trimStart()}`;
+          return [
+            ...prev.slice(0, -1),
+            {
+              ...last,
+              detail: merged,
+              timestamp: new Date().toLocaleTimeString(),
+            },
+          ];
+        }
+        return [
+          ...prev.slice(-60).map((e) => (e.streamOpen ? { ...e, streamOpen: false } : e)),
+          {
+            kind,
+            title,
+            detail: chunk.trim(),
+            streamOpen: true,
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            timestamp: new Date().toLocaleTimeString(),
+          },
+        ];
+      });
+    },
+    []
+  );
+
+  const closeOpenStreams = useCallback(() => {
+    setEvents((prev) =>
+      prev.some((e) => e.streamOpen)
+        ? prev.map((e) => (e.streamOpen ? { ...e, streamOpen: false } : e))
+        : prev
+    );
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -289,6 +341,23 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
 
           case 'filter_current_admin_view': {
             const bridge = pageBridgeRef.current;
+            const pendingNav = pendingNavigationTargetRef.current;
+            const navInFlight =
+              pendingNav &&
+              Date.now() - pendingNav.startedAt < 8_000 &&
+              bridge?.routeKey !== pendingNav.routeKey;
+            if (navInFlight) {
+              pendingRouteActionsRef.current.push({
+                routeKey: pendingNav.routeKey,
+                type: 'filter',
+                args,
+              });
+              return {
+                ok: true,
+                queuedForRoute: pendingNav.routeKey,
+                summary: `Queued filter for ${pendingNav.routeKey}; it will apply automatically as soon as the page mounts.`,
+              };
+            }
             if (!bridge?.applyFilters) {
               return {
                 ok: false,
@@ -307,6 +376,23 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
           case 'control_current_admin_page': {
             const bridge = pageBridgeRef.current;
             const action = String(args.action || '').trim();
+            const pendingNav = pendingNavigationTargetRef.current;
+            const navInFlight =
+              pendingNav &&
+              Date.now() - pendingNav.startedAt < 8_000 &&
+              bridge?.routeKey !== pendingNav.routeKey;
+            if (navInFlight) {
+              pendingRouteActionsRef.current.push({
+                routeKey: pendingNav.routeKey,
+                type: 'action',
+                args,
+              });
+              return {
+                ok: true,
+                queuedForRoute: pendingNav.routeKey,
+                summary: `Queued "${action}" for ${pendingNav.routeKey}; it will run automatically once the page mounts.`,
+              };
+            }
             if (!bridge?.runAction) {
               return {
                 ok: false,
@@ -329,12 +415,15 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
               routeKey === 'products_edit' && productId
                 ? `/admin/products/${encodeURIComponent(productId)}/edit`
                 : ADMIN_ROUTE_MAP[routeKey] || '/admin/products';
+            if (pageBridgeRef.current?.routeKey !== routeKey) {
+              pendingNavigationTargetRef.current = { routeKey, startedAt: Date.now() };
+            }
             router.push(targetPath);
             appendEvent({
               kind: 'tool',
               title: `Navigated -> ${targetPath}`,
             });
-            return { ok: true, navigatedTo: targetPath };
+            return { ok: true, navigatedTo: targetPath, routeKey };
           }
 
           case 'switch_product_workspace_mode': {
@@ -564,20 +653,13 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
         const sc = msg.serverContent;
         if (sc.interrupted) {
           audioBridgeRef.current?.clearPlaybackQueue();
+          closeOpenStreams();
         }
         if (sc.inputTranscription?.text) {
-          appendEvent({
-            kind: 'user',
-            title: 'You (Voice)',
-            detail: String(sc.inputTranscription.text).trim(),
-          });
+          appendStreamingEvent('user', 'You (Voice)', String(sc.inputTranscription.text));
         }
         if (sc.outputTranscription?.text) {
-          appendEvent({
-            kind: 'assistant',
-            title: 'Gemini 4 Live',
-            detail: String(sc.outputTranscription.text).trim(),
-          });
+          appendStreamingEvent('assistant', 'Gemini 4 Live', String(sc.outputTranscription.text));
         }
         const parts = sc.modelTurn?.parts;
         if (Array.isArray(parts)) {
@@ -586,17 +668,17 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
               audioBridgeRef.current?.enqueueOutputPcm24k(String(part.inlineData.data));
             }
             if (typeof part?.text === 'string' && part.text.trim()) {
-              appendEvent({
-                kind: 'assistant',
-                title: 'Gemini 4 Live',
-                detail: part.text.trim(),
-              });
+              appendStreamingEvent('assistant', 'Gemini 4 Live', part.text);
             }
           }
+        }
+        if (sc.turnComplete) {
+          closeOpenStreams();
         }
       }
 
       if (msg.toolCall?.functionCalls && Array.isArray(msg.toolCall.functionCalls)) {
+        closeOpenStreams();
         const responses: Array<Record<string, unknown>> = [];
         for (const fc of msg.toolCall.functionCalls) {
           const fnName = String(fc?.name || '');
@@ -613,7 +695,7 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
         }
       }
     },
-    [appendEvent, executeSingleToolCall, liveModel]
+    [appendEvent, appendStreamingEvent, closeOpenStreams, executeSingleToolCall, liveModel]
   );
 
   const startSession = useCallback(
@@ -881,10 +963,46 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
     productFormBridgeRef.current = bridge;
   }, []);
 
-  const registerAdminPageBridge = useCallback((bridge: AdminPageBridge | null) => {
-    pageBridgeRef.current = bridge;
-    setRegisteredPageTitle(bridge?.pageTitle || null);
-  }, []);
+  const registerAdminPageBridge = useCallback(
+    (bridge: AdminPageBridge | null) => {
+      pageBridgeRef.current = bridge;
+      setRegisteredPageTitle(bridge?.pageTitle || null);
+
+      if (!bridge) return;
+      if (pendingNavigationTargetRef.current?.routeKey === bridge.routeKey) {
+        pendingNavigationTargetRef.current = null;
+      }
+
+      const queued = pendingRouteActionsRef.current.filter(
+        (item) => item.routeKey === bridge.routeKey
+      );
+      if (queued.length === 0) return;
+      pendingRouteActionsRef.current = pendingRouteActionsRef.current.filter(
+        (item) => item.routeKey !== bridge.routeKey
+      );
+
+      for (const item of queued) {
+        if (item.type === 'filter' && bridge.applyFilters) {
+          const res = bridge.applyFilters(item.args);
+          appendEvent({
+            kind: 'tool',
+            title: `Filtered ${bridge.pageTitle}`,
+            detail: res.summary,
+          });
+        } else if (item.type === 'action' && bridge.runAction) {
+          const action = String(item.args.action || '').trim();
+          void Promise.resolve(bridge.runAction(action, item.args)).then((res) => {
+            appendEvent({
+              kind: res.ok ? 'tool' : 'error',
+              title: `${bridge.pageTitle}: ${action}`,
+              detail: res.summary,
+            });
+          });
+        }
+      }
+    },
+    [appendEvent]
+  );
 
   return (
     <AdminHarnessContext.Provider
