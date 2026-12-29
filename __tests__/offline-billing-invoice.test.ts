@@ -299,5 +299,7 @@ describe('Unit — Billing Route in Agentic Harness & AI Icon Replacement', () =
     expect(source).toContain('Sparkles');
     expect(source).not.toContain('Gemini 4 Live Harness');
     expect(source).toContain('aria-label="AI Assistant"');
+    expect(source).toContain('fixed bottom-5 right-5 z-[60]');
+    expect(source).not.toContain('fixed bottom-4 right-4 z-[60] relative');
   });
 });

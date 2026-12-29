@@ -94,7 +94,7 @@ export function AdminGeminiLiveHarness() {
         onClick={() => setDrawerOpen(true)}
         title="AI Assistant"
         aria-label="AI Assistant"
-        className="fixed bottom-4 right-4 z-[60] relative h-12 w-12 rounded-full shadow-lg border border-indigo-400/40 bg-gradient-to-br from-indigo-700 via-violet-700 to-indigo-900 text-white flex items-center justify-center hover:scale-105 active:scale-95 transition"
+        className="fixed bottom-5 right-5 z-[60] h-12 w-12 rounded-full shadow-xl border border-indigo-400/40 bg-gradient-to-br from-indigo-700 via-violet-700 to-indigo-900 text-white flex items-center justify-center hover:scale-105 active:scale-95 transition"
       >
         <Sparkles className="h-5 w-5 text-amber-300" />
         {status === 'live' && (
