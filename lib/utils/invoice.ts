@@ -253,6 +253,50 @@ export async function downloadOrderInvoicePdf(order: Order): Promise<InvoiceData
   return renderAndSaveInvoicePdf(invoice);
 }
 
+export async function downloadSalesInvoicePdf(params: {
+  invoiceNumber: string;
+  orderId: string;
+  createdAt: string;
+  paymentLabel: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  items: Array<{
+    index: number;
+    title: string;
+    quantity: number;
+    unitPrice: number;
+    lineTotal: number;
+  }>;
+  subtotal: number;
+  discountAmount: number;
+  totalAmount: number;
+}): Promise<InvoiceData> {
+  const invoice: InvoiceData = {
+    invoiceNumber: params.invoiceNumber,
+    orderId: params.orderId,
+    orderDate: new Date(params.createdAt).toLocaleDateString('en-IN', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    }),
+    status: 'DELIVERED',
+    paymentLabel: `IN-STORE (${params.paymentLabel})`,
+    customer: {
+      name: params.customerName || 'Walk-in Customer',
+      phone: params.customerPhone || 'In-Store',
+      address: params.customerAddress || 'In-Store Counter Sale, Dhayari, Pune',
+    },
+    items: params.items,
+    subtotal: params.subtotal,
+    shippingLabel:
+      params.discountAmount > 0 ? `- Rs. ${params.discountAmount.toFixed(2)}` : 'Rs. 0.00',
+    totalAmount: params.totalAmount,
+    fileName: `${params.invoiceNumber}.pdf`,
+  };
+  return renderAndSaveInvoicePdf(invoice);
+}
+
 export async function downloadBillingEventInvoicePdf(
   event: BillingEvent,
   customerEmail: string

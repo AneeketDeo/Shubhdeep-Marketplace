@@ -414,7 +414,12 @@ export async function POST(req: NextRequest) {
             { status: 409 }
           );
         }
-        result = { created: true, title: parsed.data.title, category_id: resolvedCatId };
+        result = {
+          created: true,
+          productId: createRes.productId || null,
+          title: parsed.data.title,
+          category_id: resolvedCatId,
+        };
         break;
       }
 

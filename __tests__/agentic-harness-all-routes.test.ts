@@ -310,7 +310,8 @@ describe('Unit — Live Audio Bridge & Wire Protocol Verification', () => {
     expect(drawerSrc).toContain('z-[60]');
     expect(drawerSrc).toContain('max-h-[min(78vh,calc(100vh-5.5rem))]');
     expect(drawerSrc).toContain('messagesEndRef.current?.scrollIntoView');
-    expect(drawerSrc).toContain('aria-label="Gemini 4 Live Harness"');
+    expect(drawerSrc).toContain('aria-label="AI Assistant"');
+    expect(drawerSrc).toContain('Sparkles');
   });
 });
 
@@ -319,6 +320,15 @@ describe('Integration — All Admin Routes Register Live Agentic Page Bridges', 
     {
       file: 'components/AdminProductsClient.tsx',
       tokens: ["routeKey: 'products'", 'registerAdminPageBridge', 'applyFilters', 'open_product_edit'],
+    },
+    {
+      file: 'components/AdminBillingClient.tsx',
+      tokens: [
+        "routeKey: 'billing'",
+        'registerAdminPageBridge',
+        'draft_invoice_items',
+        'sync_new_product',
+      ],
     },
     {
       file: 'components/ProductForm.tsx',

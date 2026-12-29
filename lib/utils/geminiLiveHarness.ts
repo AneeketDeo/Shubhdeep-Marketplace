@@ -40,6 +40,7 @@ export const ADMIN_ROUTE_MAP = {
   products_edit: '/admin/products',
   products_images: '/admin/products/images',
   web_image_search: '/admin/products/images/web-search',
+  billing: '/admin/billing',
   categories: '/admin/categories',
   orders: '/admin/orders',
   invoice_history: '/admin/invoice/history',
@@ -153,6 +154,10 @@ export const HARNESS_COMMAND_CATALOG: HarnessCommandPolicyEntry[] = [
               'start_rename_category',
               'open_invoice',
               'run_next_search_step',
+              'draft_invoice_items',
+              'remove_invoice_item',
+              'clear_invoice_draft',
+              'open_quick_add_product',
               'refresh',
             ],
             description: 'Safe UI action supported by the current screen.',
@@ -181,7 +186,7 @@ export const HARNESS_COMMAND_CATALOG: HarnessCommandPolicyEntry[] = [
     declaration: {
       name: 'navigate_admin_page',
       description:
-        'Navigate the admin panel to a specific screen (products, products_new, products_edit, products_images, web_image_search, categories, orders, invoice_history, logs, settings). For products_edit, include productId.',
+        'Navigate the admin panel to a specific screen (products, products_new, products_edit, products_images, web_image_search, billing, categories, orders, invoice_history, logs, settings). For products_edit, include productId.',
       parameters: {
         type: 'OBJECT',
         properties: {
@@ -196,6 +201,54 @@ export const HARNESS_COMMAND_CATALOG: HarnessCommandPolicyEntry[] = [
           },
         },
         required: ['route'],
+      },
+    },
+  },
+  {
+    name: 'draft_sales_invoice',
+    label: 'Draft Counter Sales Invoice',
+    sensitivity: 'non_sensitive',
+    domain: 'images_and_invoices',
+    executionTarget: 'client',
+    allowedInHarness: true,
+    reason:
+      'Populates a counter sales invoice draft on /admin/billing and verifies every item against live catalog stock without deducting inventory until the admin clicks Create Invoice.',
+    declaration: {
+      name: 'draft_sales_invoice',
+      description:
+        'Dictate and draft an in-store customer invoice on /admin/billing. Matches each item against existing catalog stock, flags any missing products (which must be added first via create_product) and any stock shortages, and fills customer name, phone, paymentMode (cash/upi/card/credit), and discountAmount.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          customerName: { type: 'STRING', description: 'Customer full name (default Walk-in Customer).' },
+          customerPhone: { type: 'STRING', description: 'Optional customer phone number.' },
+          customerEmail: { type: 'STRING', description: 'Optional customer email.' },
+          paymentMode: {
+            type: 'STRING',
+            enum: ['cash', 'upi', 'card', 'credit'],
+            description: 'In-store payment mode.',
+          },
+          discountAmount: { type: 'NUMBER', description: 'Optional flat discount in INR.' },
+          notes: { type: 'STRING', description: 'Optional bill note.' },
+          replaceItems: {
+            type: 'BOOLEAN',
+            description: 'When true, replaces existing draft line items instead of appending.',
+          },
+          items: {
+            type: 'ARRAY',
+            description: 'List of products and quantities to add to the invoice draft.',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                query: { type: 'STRING', description: 'Product title, SKU, or barcode.' },
+                productId: { type: 'STRING', description: 'Optional exact product UUID.' },
+                quantity: { type: 'INTEGER', description: 'Quantity requested (>= 1).' },
+                unitPrice: { type: 'NUMBER', description: 'Optional unit price override in INR.' },
+              },
+              required: ['quantity'],
+            },
+          },
+        },
       },
     },
   },
@@ -809,6 +862,17 @@ export const HARNESS_COMMAND_CATALOG: HarnessCommandPolicyEntry[] = [
     reason: 'Deleting stored invoice page files from storage is blocked in AI harness.',
   },
   {
+    name: 'finalize_sales_invoice',
+    label: 'Finalize & Deduct Invoice Stock',
+    sensitivity: 'sensitive',
+    domain: 'images_and_invoices',
+    executionTarget: 'blocked',
+    allowedInHarness: false,
+    fallbackAdminRoute: '/admin/billing',
+    reason:
+      'Finalizing a counter sales invoice deducts live inventory stock and records a sale, so it must be confirmed by clicking Create Invoice on /admin/billing.',
+  },
+  {
     name: 'prune_application_logs',
     label: 'Prune Application Logs',
     sensitivity: 'sensitive',
@@ -977,6 +1041,11 @@ AGENTIC WORKFLOW ACROSS ALL ADMIN ROUTES:
 - BULK & WEB IMAGE SEARCH (/admin/products/images, /admin/products/images/web-search): Filter review tabs with filter_current_admin_view, run the next cascading search step with control_current_admin_page (run_next_search_step), or run on-demand search_product_web_images — never invent URLs and never bypass human click approval.
 - ORDERS (/admin/orders): Filter live orders by status, paymentStatus, or customer/AWB query using filter_current_admin_view; expand orders or prefill tracking drafts using control_current_admin_page; save courier/tracking/internal notes with update_order_tracking (after confirming details). Refuse sensitive order actions (cancel_order, update_order_status, mark_order_paid) and guide the admin to the manual control.
 - CATEGORIES (/admin/categories): List, create, or rename categories directly (or prefill/start inline rename via control_current_admin_page). Refuse delete_category and point to the UI row.
+- COUNTER BILLING / CREATE INVOICE (/admin/billing):
+  1. When the admin dictates an in-store customer bill (e.g. "Make a bill for Rahul, 2 Classmate notebooks and 3 Reynolds pens, paid via UPI"), call draft_sales_invoice (it navigates to /admin/billing automatically if needed) with customerName, customerPhone, paymentMode (cash/upi/card/credit), discountAmount, and items.
+  2. STOCK & MISSING PRODUCT CHECK: Every item MUST exist in the catalog and have enough stock. If draft_sales_invoice reports missingProducts, tell the admin immediately which product is missing, ask/confirm its selling price, MRP, stock, and category, call create_product (creating a category first if needed — it auto-syncs into /admin/billing!), and then call draft_sales_invoice again to add it to the bill.
+  3. If draft_sales_invoice reports stockIssues, tell the admin the exact available stock and offer to adjust the quantity or restock via adjust_product_stock.
+  4. Once all items are in the draft, read back the item count and total and ask the admin to click "Create Invoice" to finalize, deduct stock, and download/print the PDF (never execute finalize_sales_invoice directly).
 - INVOICE HISTORY (/admin/invoice/history): Filter by status (parse_failed, pending, parsed, imported, etc.) or supplier/invoice number via filter_current_admin_view, inspect records with list_invoice_history, or open a specific invoice via control_current_admin_page (open_invoice).
 - LOGS (/admin/logs) & SETTINGS (/admin/settings): Filter error/warn logs live via filter_current_admin_view, diagnose root causes via get_recent_logs, check payment settings via get_store_settings, and refuse sensitive pruning or settings updates.
 - Keep spoken responses concise, practical, and friendly (no markdown symbols or asterisks when speaking).`;

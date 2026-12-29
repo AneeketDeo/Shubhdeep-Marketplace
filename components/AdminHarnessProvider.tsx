@@ -158,7 +158,9 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
             ? 'Bulk Product Images'
             : pathname.startsWith('/admin/products')
               ? 'Products Catalog'
-              : pathname.startsWith('/admin/orders')
+              : pathname.startsWith('/admin/billing')
+                ? 'Counter Billing'
+                : pathname.startsWith('/admin/orders')
                 ? 'Orders'
                 : pathname.startsWith('/admin/categories')
                   ? 'Categories'
@@ -489,6 +491,39 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
             return { ok: true, ...res };
           }
 
+          case 'draft_sales_invoice': {
+            const bridge = pageBridgeRef.current;
+            if (!bridge || bridge.routeKey !== 'billing' || !bridge.runAction) {
+              pendingNavigationTargetRef.current = {
+                routeKey: 'billing',
+                startedAt: Date.now(),
+              };
+              pendingRouteActionsRef.current.push({
+                routeKey: 'billing',
+                type: 'action',
+                args: { action: 'draft_invoice_items', ...args },
+              });
+              router.push('/admin/billing');
+              appendEvent({
+                kind: 'tool',
+                title: 'Opening Counter Billing & Drafting Invoice',
+              });
+              return {
+                ok: true,
+                queued: true,
+                summary:
+                  'Navigated to /admin/billing and queued the dictated invoice draft. Call get_current_admin_context next to inspect any missing products or stock issues.',
+              };
+            }
+            const res = await bridge.runAction('draft_invoice_items', args);
+            appendEvent({
+              kind: 'tool',
+              title: 'Drafted Counter Invoice',
+              detail: res.summary,
+            });
+            return res;
+          }
+
           case 'submit_product_form': {
             if (!productFormBridgeRef.current) {
               return { ok: false, error: 'No active ProductForm mounted on this page.' };
@@ -556,11 +591,27 @@ export function AdminHarnessProvider({ children }: { children: React.ReactNode }
         return payload;
       }
 
-      if (
+      if (fnName === 'create_product' && resPayload) {
+        const bridge = pageBridgeRef.current;
+        if (bridge?.routeKey === 'billing' && bridge.runAction && resPayload.productId) {
+          await bridge.runAction('sync_new_product', {
+            product: {
+              id: resPayload.productId,
+              title: args.title,
+              price: args.price,
+              mrp: args.mrp ?? args.price,
+              stock: args.stock,
+              category_id: resPayload.categoryId || args.category_id || '',
+              sku: args.sku,
+              brand: args.brand,
+            },
+          });
+        }
+        router.refresh();
+      } else if (
         fnName === 'update_category' ||
         fnName === 'adjust_product_stock' ||
-        fnName === 'update_order_tracking' ||
-        fnName === 'create_product'
+        fnName === 'update_order_tracking'
       ) {
         router.refresh();
       }

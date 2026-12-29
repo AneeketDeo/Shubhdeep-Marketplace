@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  Bot,
   CheckCircle2,
   ExternalLink,
   ImagePlus,
@@ -13,6 +12,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Square,
   Volume2,
   VolumeX,
@@ -92,13 +92,13 @@ export function AdminGeminiLiveHarness() {
       <button
         type="button"
         onClick={() => setDrawerOpen(true)}
-        aria-label="Gemini 4 Live Harness"
-        className="fixed bottom-4 right-4 z-[60] inline-flex items-center gap-2 px-4 py-2.5 rounded-full shadow-lg border border-indigo-200 bg-indigo-900 text-white text-xs sm:text-sm font-semibold hover:bg-indigo-800 transition"
+        title="AI Assistant"
+        aria-label="AI Assistant"
+        className="fixed bottom-4 right-4 z-[60] relative h-12 w-12 rounded-full shadow-lg border border-indigo-400/40 bg-gradient-to-br from-indigo-700 via-violet-700 to-indigo-900 text-white flex items-center justify-center hover:scale-105 active:scale-95 transition"
       >
-        <Bot className="h-4 w-4 text-amber-300" />
-        <span>Gemini 4 Live Harness</span>
+        <Sparkles className="h-5 w-5 text-amber-300" />
         {status === 'live' && (
-          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="absolute top-1 right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-indigo-900 animate-pulse" />
         )}
       </button>
     );
@@ -106,44 +106,47 @@ export function AdminGeminiLiveHarness() {
 
   return (
     <aside
-      aria-label="Gemini 4 Live Admin Harness"
+      aria-label="AI Assistant"
       className="fixed bottom-3 right-3 z-[60] w-[calc(100vw-1.5rem)] sm:w-[420px] max-h-[min(78vh,calc(100vh-5.5rem))] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden"
     >
       {/* Header */}
       <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <Bot className="h-4 w-4 text-amber-300 shrink-0" />
-            <span className="text-sm font-bold truncate">Gemini 4 Live Harness</span>
-            <span
-              className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                status === 'live'
-                  ? 'bg-emerald-500/20 text-emerald-300'
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center shrink-0 shadow-sm">
+            <Sparkles className="h-4 w-4 text-amber-300" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold truncate">{currentPageLabel}</span>
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                  status === 'live'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : status === 'connecting'
+                      ? 'bg-amber-500/20 text-amber-200'
+                      : status === 'error'
+                        ? 'bg-red-500/20 text-red-200'
+                        : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                {status === 'live'
+                  ? 'LIVE'
                   : status === 'connecting'
-                    ? 'bg-amber-500/20 text-amber-200'
+                    ? 'CONNECTING'
                     : status === 'error'
-                      ? 'bg-red-500/20 text-red-200'
-                      : 'bg-slate-700 text-slate-300'
-              }`}
-            >
-              {status === 'live'
-                ? 'LIVE'
-                : status === 'connecting'
-                  ? 'CONNECTING'
-                  : status === 'error'
-                    ? 'ERROR'
-                    : 'IDLE'}
-            </span>
+                      ? 'ERROR'
+                      : 'IDLE'}
+              </span>
+            </div>
+            <p className="text-[10px] text-slate-400 truncate">{liveModel}</p>
           </div>
-          <p className="text-[10px] text-slate-300 truncate mt-0.5">
-            {liveModel} • Screen: {currentPageLabel} • Sensitive blocked
-          </p>
         </div>
 
         <button
           type="button"
           onClick={() => setDrawerOpen(false)}
-          aria-label="Minimize Gemini 4 Live Harness"
+          title="Minimize AI Assistant"
+          aria-label="Minimize AI Assistant"
           className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300"
         >
           <X className="h-4 w-4" />
@@ -437,7 +440,7 @@ export function AdminGeminiLiveHarness() {
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Ask or command Gemini 4 Live..."
+              placeholder="Ask or dictate a command..."
               className="flex-1 px-3 py-1.5 text-xs border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
             />
             <button

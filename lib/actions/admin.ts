@@ -87,6 +87,7 @@ function revalidateStoreAndAdmin(productId?: string) {
   revalidatePath('/');
   revalidatePath('/category/all');
   revalidatePath('/admin/products');
+  revalidatePath('/admin/billing');
   revalidatePath('/admin/categories');
   if (productId) {
     revalidatePath(`/product/${productId}`);
@@ -100,7 +101,7 @@ function isMissingColumnError(error: { message?: string } | null | undefined, co
 
 export async function createProduct(
   data: ProductInput
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; productId?: string; error?: string }> {
   try {
     await assertAdmin();
   } catch (err: any) {
@@ -154,17 +155,19 @@ export async function createProduct(
     return { success: false, error: error.message };
   }
 
-  if (sanitizedVariants || sanitizedMeta) {
-    try {
-      const table = adminSupabase.from('products');
-      if (table && typeof table.select === 'function') {
-        const { data: latestRow } = await table
-          .select('id')
-          .eq('title', data.title.trim())
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .single();
-        if (latestRow?.id) {
+  let createdProductId: string | undefined;
+  try {
+    const table = adminSupabase.from('products');
+    if (table && typeof table.select === 'function') {
+      const { data: latestRow } = await table
+        .select('id')
+        .eq('title', data.title.trim())
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .single();
+      if (latestRow?.id) {
+        createdProductId = latestRow.id;
+        if (sanitizedVariants || sanitizedMeta) {
           await Promise.all([
             sanitizedVariants
               ? saveProductVariantsEntry(latestRow.id, sanitizedVariants)
@@ -175,13 +178,13 @@ export async function createProduct(
           ]);
         }
       }
-    } catch {
-      // Safe fallback when mocked or offline
     }
+  } catch {
+    // Safe fallback when mocked or offline
   }
 
-  revalidateStoreAndAdmin();
-  return { success: true };
+  revalidateStoreAndAdmin(createdProductId);
+  return { success: true, productId: createdProductId };
 }
 
 export async function updateProduct(
