@@ -4,7 +4,7 @@ import { getAllProductRatingSummaries } from '@/lib/actions/reviews';
 import { ProductCard } from '@/components/ProductCard';
 import { ProductFilters } from '@/components/ProductFilters';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 300;
 
 type PageProps = {
   params: Promise<{ id: string }>;

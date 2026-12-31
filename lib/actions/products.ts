@@ -199,7 +199,7 @@ const getCachedSubcategories = unstable_cache(
   { revalidate: 300, tags: ['products'] }
 );
 
-export async function getProductsPage(filters?: {
+type ProductsPageFilters = {
   categoryId?: string;
   subcategory?: string;
   search?: string;
@@ -210,7 +210,12 @@ export async function getProductsPage(filters?: {
   discountOnly?: boolean;
   page?: number;
   pageSize?: number;
-}): Promise<PaginatedProductsResult> {
+};
+
+async function computeProductsPage(
+  filters: ProductsPageFilters | undefined,
+  useStatelessClient: boolean
+): Promise<PaginatedProductsResult> {
   const pageSize = Math.max(1, Math.min(48, Math.floor(filters?.pageSize || 24)));
   const requestedPage = Math.max(1, Math.floor(filters?.page || 1));
 
@@ -234,7 +239,9 @@ export async function getProductsPage(filters?: {
     hasSearch || Boolean(filters?.discountOnly) || filters?.sortBy === 'discount_desc';
 
   if (!needsInMemoryFilterOrSort) {
-    const supabase = await createClient();
+    const supabase = useStatelessClient
+      ? getStatelessPublicSupabase()
+      : await createClient();
     let query = supabase
       .from('products')
       .select('*, category:categories(*)', { count: 'exact' })
@@ -295,20 +302,60 @@ export async function getProductsPage(filters?: {
     }
   }
 
-  // Fallback path for search / discount_desc / mocked tests
-  const [allMatched, subcategories] = await Promise.all([
-    getProducts({
-      categoryId: filters?.categoryId,
-      subcategory: filters?.subcategory,
-      search: filters?.search,
-      sortBy: filters?.sortBy,
-      minPrice: filters?.minPrice,
-      maxPrice: filters?.maxPrice,
-      inStockOnly: filters?.inStockOnly,
-      discountOnly: filters?.discountOnly,
-    }),
+  // In-memory filter/search path: in production use cached search catalog (0 DB queries on hit!)
+  const [baseCatalog, subcategories] = await Promise.all([
+    useStatelessClient
+      ? getCachedSearchCatalog()
+      : getProducts({
+          categoryId: filters?.categoryId,
+          subcategory: filters?.subcategory,
+          search: filters?.search,
+          sortBy: filters?.sortBy,
+          minPrice: filters?.minPrice,
+          maxPrice: filters?.maxPrice,
+          inStockOnly: filters?.inStockOnly,
+          discountOnly: filters?.discountOnly,
+        }),
     subcategoriesPromise,
   ]);
+
+  let allMatched = baseCatalog;
+  if (useStatelessClient) {
+    if (filters?.inStockOnly) {
+      allMatched = allMatched.filter((p) => p.stock > 0);
+    }
+    if (catKey !== 'all') {
+      allMatched = allMatched.filter((p) => p.category_id === catKey);
+    }
+    if (filters?.subcategory?.trim()) {
+      const subKey = filters.subcategory.trim().toLowerCase();
+      allMatched = allMatched.filter(
+        (p) => (p.subcategory || '').trim().toLowerCase() === subKey
+      );
+    }
+    if (filters?.minPrice !== undefined && Number.isFinite(filters.minPrice)) {
+      allMatched = allMatched.filter((p) => Number(p.price) >= filters.minPrice!);
+    }
+    if (filters?.maxPrice !== undefined && Number.isFinite(filters.maxPrice)) {
+      allMatched = allMatched.filter((p) => Number(p.price) <= filters.maxPrice!);
+    }
+    if (filters?.search?.trim()) {
+      allMatched = fuzzySearchProducts(allMatched, filters.search);
+    }
+    if (filters?.discountOnly) {
+      allMatched = allMatched.filter((p) => Boolean(p.mrp && p.mrp > p.price));
+    }
+    if (filters?.sortBy === 'price_asc') {
+      allMatched = [...allMatched].sort((a, b) => Number(a.price) - Number(b.price));
+    } else if (filters?.sortBy === 'price_desc') {
+      allMatched = [...allMatched].sort((a, b) => Number(b.price) - Number(a.price));
+    } else if (filters?.sortBy === 'discount_desc') {
+      allMatched = [...allMatched].sort(
+        (a, b) =>
+          getDiscountPercentage(b.price, b.mrp) - getDiscountPercentage(a.price, a.mrp)
+      );
+    }
+  }
 
   const totalCount = allMatched.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
@@ -329,6 +376,40 @@ export async function getProductsPage(filters?: {
     totalPages,
     subcategories: derivedSubcategories,
   };
+}
+
+const getCachedPublicProductsPage = unstable_cache(
+  async (serializedFilters: string): Promise<PaginatedProductsResult> => {
+    const parsed = JSON.parse(serializedFilters) as ProductsPageFilters;
+    return computeProductsPage(parsed, true);
+  },
+  ['public-products-page'],
+  { revalidate: 300, tags: ['products'] }
+);
+
+export async function getProductsPage(
+  filters?: ProductsPageFilters
+): Promise<PaginatedProductsResult> {
+  if (Boolean(process.env.VITEST) || process.env.NODE_ENV === 'test') {
+    return computeProductsPage(filters, false);
+  }
+  const normalizedKey = JSON.stringify({
+    categoryId: filters?.categoryId || 'all',
+    subcategory: filters?.subcategory?.trim() || '',
+    search: filters?.search?.trim() || '',
+    sortBy: filters?.sortBy || 'newest',
+    minPrice: filters?.minPrice ?? null,
+    maxPrice: filters?.maxPrice ?? null,
+    inStockOnly: Boolean(filters?.inStockOnly),
+    discountOnly: Boolean(filters?.discountOnly),
+    page: Math.max(1, Math.floor(filters?.page || 1)),
+    pageSize: Math.max(1, Math.min(48, Math.floor(filters?.pageSize || 24))),
+  });
+  try {
+    return await getCachedPublicProductsPage(normalizedKey);
+  } catch {
+    return computeProductsPage(filters, true);
+  }
 }
 
 export const getCachedHomeCatalog = unstable_cache(

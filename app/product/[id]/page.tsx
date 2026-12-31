@@ -1,4 +1,9 @@
-import { getProductById, getRelatedProducts, getDiscountPercentage } from '@/lib/actions/products';
+import {
+  getProductById,
+  getRelatedProducts,
+  getDiscountPercentage,
+  getCachedHomeCatalog,
+} from '@/lib/actions/products';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ShieldCheck, Truck, RotateCcw } from 'lucide-react';
@@ -13,6 +18,16 @@ import { getAllProductRatingSummaries, getReviewsForProduct } from '@/lib/action
 import { buildProductSpecificationRows } from '@/lib/utils/productMetadata';
 
 export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  try {
+    const products = await getCachedHomeCatalog();
+    return products.slice(0, 60).map((p) => ({ id: p.id }));
+  } catch {
+    return [];
+  }
+}
 
 type PageProps = {
   params: Promise<{ id: string }>;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -12,6 +12,7 @@ import {
   ScrollText,
   ReceiptText,
   FilePlus2,
+  Loader2,
   Menu,
   X,
 } from 'lucide-react';
@@ -23,6 +24,11 @@ export function AdminSidebar() {
   const router = useRouter();
   const { refreshUser, showToast } = useAppAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   const handleSignOut = async () => {
     setMobileOpen(false);
@@ -48,22 +54,39 @@ export function AdminSidebar() {
     <nav className="space-y-2">
       {navItems.map((item) => {
         const Icon = item.icon;
-        const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        const isCurrentRoute =
+          pathname === item.href || pathname.startsWith(`${item.href}/`);
+        const isPendingTarget = pendingHref === item.href && !isCurrentRoute;
+        const isHighlighted = pendingHref ? pendingHref === item.href : isCurrentRoute;
+
         return (
           <Link
             key={item.href}
             href={item.href}
+            prefetch={true}
+            aria-busy={isPendingTarget}
             onClick={() => {
+              if (!isCurrentRoute) {
+                setPendingHref(item.href);
+              }
               if (closeOnClick) setMobileOpen(false);
             }}
-            className={`flex items-center gap-3 px-4 py-3 rounded-xl transition text-sm font-medium ${
-              isActive
-                ? 'bg-indigo-700 text-white'
+            className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl transition text-sm font-medium ${
+              isHighlighted
+                ? 'bg-indigo-700 text-white shadow-sm'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
           >
-            <Icon className="h-5 w-5" />
-            {item.label}
+            <span className="flex items-center gap-3 min-w-0">
+              <Icon className="h-5 w-5 shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </span>
+            {isPendingTarget && (
+              <Loader2
+                aria-label="Loading section"
+                className="h-4 w-4 animate-spin text-amber-300 shrink-0"
+              />
+            )}
           </Link>
         );
       })}

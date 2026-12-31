@@ -221,4 +221,43 @@ describe('Performance & Security Hardening Suite', () => {
     );
     expect(providersSrc).not.toContain('[refreshUser, pathname]');
   });
+
+  it('enables marketplace ISR + generateStaticParams and instant streaming route skeletons + pending nav indicators', () => {
+    const categoryPageSrc = fs.readFileSync(
+      path.join(process.cwd(), 'app', 'category', '[id]', 'page.tsx'),
+      'utf8'
+    );
+    expect(categoryPageSrc).toContain('export const revalidate = 300');
+    expect(categoryPageSrc).not.toContain("dynamic = 'force-dynamic'");
+
+    const productPageSrc = fs.readFileSync(
+      path.join(process.cwd(), 'app', 'product', '[id]', 'page.tsx'),
+      'utf8'
+    );
+    expect(productPageSrc).toContain('export const revalidate = 300');
+    expect(productPageSrc).toContain('export async function generateStaticParams');
+
+    const requiredLoadingFiles = [
+      ['app', 'category', '[id]', 'loading.tsx'],
+      ['app', 'product', '[id]', 'loading.tsx'],
+      ['app', 'admin', '(protected)', 'loading.tsx'],
+      ['app', 'admin', '(protected)', 'billing', 'loading.tsx'],
+      ['app', 'admin', '(protected)', 'products', 'loading.tsx'],
+      ['app', 'admin', '(protected)', 'orders', 'loading.tsx'],
+      ['components', 'NavigationProgressBar.tsx'],
+    ];
+    for (const segments of requiredLoadingFiles) {
+      expect(fs.existsSync(path.join(process.cwd(), ...segments))).toBe(true);
+    }
+    // Outer loading.tsx above auth layouts must NOT exist so unauthenticated requests return HTTP 307 headers
+    expect(fs.existsSync(path.join(process.cwd(), 'app', 'loading.tsx'))).toBe(false);
+    expect(fs.existsSync(path.join(process.cwd(), 'app', 'admin', 'loading.tsx'))).toBe(false);
+
+    const sidebarSrc = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'AdminSidebar.tsx'),
+      'utf8'
+    );
+    expect(sidebarSrc).toContain('pendingHref');
+    expect(sidebarSrc).toContain('animate-spin');
+  });
 });

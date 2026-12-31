@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import "./globals.css";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Providers } from "@/components/Providers";
+import { NavigationProgressBar } from "@/components/NavigationProgressBar";
 import { getCategories } from "@/lib/actions/products";
 
 export const metadata: Metadata = {
@@ -43,6 +45,9 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-screen flex flex-col antialiased">
+        <Suspense fallback={null}>
+          <NavigationProgressBar />
+        </Suspense>
         <Providers>
           <AnnouncementBanner />
           <Navbar categories={categories} />

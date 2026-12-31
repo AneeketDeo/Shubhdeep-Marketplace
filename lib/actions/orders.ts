@@ -488,11 +488,14 @@ export async function getUserOrders(userId: string): Promise<Order[]> {
     ? createAdminClient()
     : await createClient();
 
-  const { data, error } = await client
-    .from('orders')
-    .select('*, address:addresses(*), order_items:order_items(*, product:products(*))')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
+  const [{ data, error }, metaMap] = await Promise.all([
+    client
+      .from('orders')
+      .select('*, address:addresses(*), order_items:order_items(*, product:products(*))')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false }),
+    getOrderMetaMap(),
+  ]);
 
   if (error) {
     console.error('Error fetching orders:', error);
@@ -500,7 +503,6 @@ export async function getUserOrders(userId: string): Promise<Order[]> {
   }
 
   const rawOrders = data || [];
-  const metaMap = await getOrderMetaMap();
   return attachOrderMeta(rawOrders, metaMap);
 }
 
@@ -552,13 +554,19 @@ export async function getOrderById(
   return attachOrderMeta([data], metaMap)[0];
 }
 
-export async function getAllOrders(): Promise<Order[]> {
+export async function getAllOrders(options?: { limit?: number }): Promise<Order[]> {
   await assertAdmin();
   const adminSupabase = createAdminClient();
-  const { data, error } = await adminSupabase
+  let query = adminSupabase
     .from('orders')
     .select('*, address:addresses(*), order_items:order_items(*, product:products(*))')
     .order('created_at', { ascending: false });
+
+  if (options?.limit && options.limit > 0 && typeof (query as any).limit === 'function') {
+    query = (query as any).limit(options.limit);
+  }
+
+  const [{ data, error }, metaMap] = await Promise.all([query, getOrderMetaMap()]);
 
   if (error) {
     console.error('Error fetching orders:', error);
@@ -566,7 +574,6 @@ export async function getAllOrders(): Promise<Order[]> {
   }
 
   const rawOrders = data || [];
-  const metaMap = await getOrderMetaMap();
   return attachOrderMeta(rawOrders, metaMap);
 }
 
