@@ -3,24 +3,37 @@ import { isStrictValidEmail } from '@/lib/utils/validation';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createRequestId, logAppEvent } from '@/lib/utils/logger';
 import { sendTransactionalEmail } from '@/lib/utils/emailTransport';
+import { checkRateLimit, getClientIpFromHeaders } from '@/lib/utils/rateLimit';
 
 const STORE_EMAIL = 'shubhdeepenterprise@gmail.com';
+const MAX_NAME_LEN = 120;
+const MAX_EMAIL_LEN = 160;
+const MAX_MESSAGE_LEN = 4000;
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIpFromHeaders(req.headers);
+    const rl = checkRateLimit(`contact:${ip}`, { maxRequests: 6, windowMs: 10 * 60 * 1000 });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { ok: false, error: 'Too many inquiries sent recently. Please try again in a few minutes.' },
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await req.json();
-    const name = String(body?.name || '').trim();
-    const email = String(body?.email || '').trim();
+    const name = String(body?.name || '').replace(/[\r\n]+/g, ' ').trim();
+    const email = String(body?.email || '').replace(/[\r\n]+/g, '').trim();
     const message = String(body?.message || '').trim();
 
-    if (name.length < 2) {
+    if (name.length < 2 || name.length > MAX_NAME_LEN) {
       return NextResponse.json(
-        { ok: false, error: 'Please enter your full name (at least 2 characters).' },
+        { ok: false, error: `Please enter your full name (2–${MAX_NAME_LEN} characters).` },
         { status: 400 }
       );
     }
 
-    if (!isStrictValidEmail(email)) {
+    if (email.length > MAX_EMAIL_LEN || !isStrictValidEmail(email)) {
       return NextResponse.json(
         {
           ok: false,
@@ -30,9 +43,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (message.length < 5) {
+    if (message.length < 5 || message.length > MAX_MESSAGE_LEN) {
       return NextResponse.json(
-        { ok: false, error: 'Please enter a message (at least 5 characters).' },
+        { ok: false, error: `Please enter a message (5–${MAX_MESSAGE_LEN} characters).` },
         { status: 400 }
       );
     }

@@ -29,7 +29,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
   const discountOnly = discount === 'true';
   const currentPage = Math.max(1, Math.floor(Number(page || '1') || 1));
 
-  const [pagedResult, categories] = await Promise.all([
+  const [pagedResult, categories, allRatingSummaries] = await Promise.all([
     getProductsPage({
       categoryId: id,
       subcategory,
@@ -42,13 +42,11 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
       pageSize: 24,
     }),
     getCategories(),
+    getAllProductRatingSummaries(),
   ]);
 
   const { products, totalCount, page: safePage, totalPages, subcategories } = pagedResult;
-  const ratingSummaries =
-    products.length > 0
-      ? await getAllProductRatingSummaries(products.map((p) => p.id))
-      : {};
+  const ratingSummaries = allRatingSummaries;
 
   const buildPageHref = (targetPage: number) => {
     const qs = new URLSearchParams();

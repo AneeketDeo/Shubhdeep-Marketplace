@@ -32,6 +32,7 @@ export function Footer() {
                   src="/logo.jpg"
                   alt="Shubhdeep Marketplace"
                   fill
+                  sizes="48px"
                   className="object-contain p-0.5"
                 />
               </div>

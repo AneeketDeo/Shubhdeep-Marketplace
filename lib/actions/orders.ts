@@ -165,6 +165,29 @@ export async function createOrder(data: {
       if (!isValid) {
         return { orderId: '', error: 'Invalid Razorpay payment signature' };
       }
+
+      // Prevent payment replay: reject if razorpayPaymentId or razorpayOrderId was already consumed
+      const existingMetaMap = await getOrderMetaMap();
+      const replayed = Object.values(existingMetaMap).some(
+        (m) =>
+          (m?.razorpay_payment_id && m.razorpay_payment_id === data.razorpayPaymentId) ||
+          (m?.razorpay_order_id && m.razorpay_order_id === data.razorpayOrderId)
+      );
+      if (replayed) {
+        await logAppEvent({
+          level: 'warn',
+          category: 'payment',
+          event: 'order.razorpay_replay_blocked',
+          message: `Blocked replay of Razorpay payment ${data.razorpayPaymentId}`,
+          userId: effectiveUserId,
+          actorEmail: user.email,
+          metadata: {
+            razorpayOrderId: data.razorpayOrderId,
+            razorpayPaymentId: data.razorpayPaymentId,
+          },
+        });
+        return { orderId: '', error: 'Duplicate payment reference already used on an order' };
+      }
     }
 
     // Merge duplicate productIds and fetch authoritative prices & stock from DB
@@ -243,6 +266,51 @@ export async function createOrder(data: {
       1,
       Math.round((discountedSubtotal + shippingFee) * 100) / 100
     );
+
+    // Server-side authoritative amount verification against Razorpay Orders API
+    if (data.paymentMethod === 'razorpay' && data.razorpayOrderId) {
+      const keyId = (
+        process.env.RAZORPAY_KEY_ID ||
+        process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
+        ''
+      ).trim();
+      const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+      const shouldVerifyRemoteOrder =
+        Boolean(keyId && keySecret) &&
+        (process.env.VITEST !== 'true' ||
+          process.env.VERIFY_RAZORPAY_ORDER_AMOUNT_IN_TEST === 'true');
+
+      if (shouldVerifyRemoteOrder) {
+        const Razorpay = (await import('razorpay')).default;
+        const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+        const remoteOrder = await razorpay.orders.fetch(data.razorpayOrderId);
+        const expectedPaise = Math.round(totalAmount * 100);
+        const paidPaise = Number(remoteOrder?.amount || 0);
+        const remoteCurrency = String(remoteOrder?.currency || 'INR').toUpperCase();
+
+        if (paidPaise !== expectedPaise || remoteCurrency !== 'INR') {
+          await adminSupabase.from('addresses').delete().eq('id', addressData.id);
+          await logAppEvent({
+            level: 'warn',
+            category: 'payment',
+            event: 'order.razorpay_amount_mismatch',
+            message: `Blocked tampered Razorpay order amount (paid=${paidPaise}p, expected=${expectedPaise}p)`,
+            userId: effectiveUserId,
+            actorEmail: user.email,
+            metadata: {
+              razorpayOrderId: data.razorpayOrderId,
+              paidPaise,
+              expectedPaise,
+              remoteCurrency,
+            },
+          });
+          return {
+            orderId: '',
+            error: 'Payment amount mismatch against authoritative order total',
+          };
+        }
+      }
+    }
 
     const { data: orderData, error: orderError } = await adminSupabase
       .from('orders')
@@ -337,6 +405,12 @@ export async function createOrder(data: {
 
     await upsertOrderMeta(orderData.id, {
       customer_email: user.email || null,
+      ...(data.paymentMethod === 'razorpay'
+        ? {
+            razorpay_order_id: data.razorpayOrderId || null,
+            razorpay_payment_id: data.razorpayPaymentId || null,
+          }
+        : {}),
       status_history: appendStatusTimeline([], 'confirmed', user.email || effectiveUserId),
     });
 

@@ -214,6 +214,7 @@ export function Navbar({ categories = [] }: NavbarProps) {
                 src="/logo.jpg"
                 alt="Shubhdeep Marketplace logo"
                 fill
+                sizes="48px"
                 className="object-contain p-0.5"
                 priority
               />

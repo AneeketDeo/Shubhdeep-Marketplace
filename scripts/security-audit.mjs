@@ -71,16 +71,10 @@ try {
 }
 
 // 3. Live HTTP Security Probe against built production server
-const nextBin = path.join(
-  ROOT,
-  'node_modules',
-  '.bin',
-  process.platform === 'win32' ? 'next.cmd' : 'next'
-);
-const serverProc = spawn(nextBin, ['start', '-p', String(PORT)], {
+const nextCli = path.join(ROOT, 'node_modules', 'next', 'dist', 'bin', 'next');
+const serverProc = spawn(process.execPath, [nextCli, 'start', '-p', String(PORT)], {
   cwd: ROOT,
   stdio: 'ignore',
-  shell: process.platform === 'win32',
 });
 
 async function waitForServer() {
@@ -146,7 +140,7 @@ try {
       );
     }
 
-    for (const adminPath of ['/admin/products', '/admin/products/images', '/admin/products/images/web-search', '/admin/categories', '/admin/orders', '/admin/logs', '/admin/settings', '/orders', '/billing']) {
+    for (const adminPath of ['/admin/products', '/admin/billing', '/admin/products/images', '/admin/products/images/web-search', '/admin/categories', '/admin/orders', '/admin/logs', '/admin/settings', '/orders', '/billing']) {
       const res = await fetch(`http://localhost:${PORT}${adminPath}`, { redirect: 'manual' });
       record(`Access Control: Unauthenticated GET ${adminPath}`, res.status === 307, `HTTP ${res.status}`);
     }
@@ -204,6 +198,13 @@ try {
       body: JSON.stringify({ title: 'Test' }),
     });
     record('API Auth: Unauthenticated POST /api/admin/products', adminCreateProdPost.status === 401, `HTTP ${adminCreateProdPost.status}`);
+
+    const adminBillingInvoicePost = await fetch(`http://localhost:${PORT}/api/admin/billing/invoice`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [{ productId: 'p1', quantity: 1 }] }),
+    });
+    record('API Auth: Unauthenticated POST /api/admin/billing/invoice', adminBillingInvoicePost.status === 401, `HTTP ${adminBillingInvoicePost.status}`);
 
     const badContact = await fetch(`http://localhost:${PORT}/api/contact`, {
       method: 'POST',

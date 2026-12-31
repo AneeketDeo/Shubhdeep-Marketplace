@@ -12,6 +12,8 @@ import { summarizeReviews } from '@/lib/utils/reviews';
 import { getAllProductRatingSummaries, getReviewsForProduct } from '@/lib/actions/reviews';
 import { buildProductSpecificationRows } from '@/lib/utils/productMetadata';
 
+export const revalidate = 300;
+
 type PageProps = {
   params: Promise<{ id: string }>;
 };
@@ -24,14 +26,11 @@ export default async function ProductDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const [relatedProducts, reviews] = await Promise.all([
+  const [relatedProducts, reviews, ratingSummaries] = await Promise.all([
     getRelatedProducts(id, product.category_id),
     getReviewsForProduct(id),
+    getAllProductRatingSummaries(),
   ]);
-  const ratingSummaries =
-    relatedProducts.length > 0
-      ? await getAllProductRatingSummaries(relatedProducts.map((p) => p.id))
-      : {};
   const discountPct = getDiscountPercentage(product.price, product.mrp);
   const hasDiscount = discountPct > 0 && product.mrp;
   const ratingSummary = summarizeReviews(reviews);

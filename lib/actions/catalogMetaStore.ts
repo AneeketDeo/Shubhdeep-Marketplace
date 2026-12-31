@@ -1,3 +1,4 @@
+import * as nextCache from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { Product } from '@/lib/types/database';
 import {
@@ -13,7 +14,17 @@ function hasAdminEnv(): boolean {
   );
 }
 
-export async function getCatalogMetadataMap(): Promise<
+function safeInvalidateProductsCache() {
+  try {
+    if (typeof nextCache.revalidateTag === 'function') {
+      nextCache.revalidateTag('products', 'max');
+    }
+  } catch {
+    // Safe no-op outside Next.js request context (e.g. unit tests)
+  }
+}
+
+async function fetchCatalogMetadataMapUncached(): Promise<
   Record<string, ProductCatalogMetadata>
 > {
   if (!hasAdminEnv()) return {};
@@ -35,13 +46,40 @@ export async function getCatalogMetadataMap(): Promise<
   }
 }
 
+let cachedMetaGetter: (() => Promise<Record<string, ProductCatalogMetadata>>) | null = null;
+
+export async function getCatalogMetadataMap(): Promise<
+  Record<string, ProductCatalogMetadata>
+> {
+  if (Boolean(process.env.VITEST) || process.env.NODE_ENV === 'test') {
+    return fetchCatalogMetadataMapUncached();
+  }
+  try {
+    const uc = (nextCache as { unstable_cache?: typeof import('next/cache').unstable_cache })
+      .unstable_cache;
+    if (typeof uc !== 'function') {
+      return fetchCatalogMetadataMapUncached();
+    }
+    if (!cachedMetaGetter) {
+      cachedMetaGetter = uc(
+        fetchCatalogMetadataMapUncached,
+        ['product-catalog-meta-map'],
+        { revalidate: 300, tags: ['products'] }
+      );
+    }
+    return await cachedMetaGetter();
+  } catch {
+    return fetchCatalogMetadataMapUncached();
+  }
+}
+
 export async function saveCatalogMetadataEntry(
   productId: string,
   meta: Partial<ProductCatalogMetadata> | null | undefined
 ): Promise<void> {
   if (!hasAdminEnv() || !productId) return;
   try {
-    const current = await getCatalogMetadataMap();
+    const current = await fetchCatalogMetadataMapUncached();
     const sanitized = sanitizeCatalogMetadata(meta);
     const next = { ...current };
     if (sanitized) {
@@ -56,6 +94,7 @@ export async function saveCatalogMetadataEntry(
         { key: CATALOG_META_SETTINGS_KEY, value: next },
         { onConflict: 'key' }
       );
+      safeInvalidateProductsCache();
     }
   } catch {
     // Non-blocking fallback
@@ -71,7 +110,7 @@ export async function saveBulkCatalogMetadata(
   if (!hasAdminEnv() || valid.length === 0) return;
 
   try {
-    const current = await getCatalogMetadataMap();
+    const current = await fetchCatalogMetadataMapUncached();
     const next = { ...current };
     for (const item of valid) {
       if (item.meta) {
@@ -85,6 +124,7 @@ export async function saveBulkCatalogMetadata(
         { key: CATALOG_META_SETTINGS_KEY, value: next },
         { onConflict: 'key' }
       );
+      safeInvalidateProductsCache();
     }
   } catch {
     // Non-blocking fallback
@@ -96,7 +136,7 @@ export async function removeCatalogMetadataEntries(
 ): Promise<void> {
   if (!hasAdminEnv() || productIds.length === 0) return;
   try {
-    const current = await getCatalogMetadataMap();
+    const current = await fetchCatalogMetadataMapUncached();
     let changed = false;
     const next = { ...current };
     for (const id of productIds) {
@@ -114,6 +154,7 @@ export async function removeCatalogMetadataEntries(
         { key: CATALOG_META_SETTINGS_KEY, value: next },
         { onConflict: 'key' }
       );
+      safeInvalidateProductsCache();
     }
   } catch {
     // Non-blocking fallback

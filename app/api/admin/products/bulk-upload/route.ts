@@ -40,8 +40,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const MAX_EXCEL_BYTES = 5 * 1024 * 1024;
+    if (file.size > MAX_EXCEL_BYTES) {
+      return NextResponse.json(
+        { error: 'Excel file exceeds the 5 MB safety limit' },
+        { status: 413 }
+      );
+    }
+
     const buffer = await file.arrayBuffer();
-    const workbook = read(buffer, { type: 'buffer' });
+    const sig = new Uint8Array(buffer.slice(0, 4));
+    const isZipXlsx = sig[0] === 0x50 && sig[1] === 0x4b && sig[2] === 0x03 && sig[3] === 0x04;
+    const isOleXls = sig[0] === 0xd0 && sig[1] === 0xcf && sig[2] === 0x11 && sig[3] === 0xe0;
+    if (sig.length < 4 || (!isZipXlsx && !isOleXls)) {
+      return NextResponse.json(
+        { error: 'Invalid Excel binary header. Please upload a genuine .xlsx or .xls workbook' },
+        { status: 400 }
+      );
+    }
+
+    const MAX_BULK_ROWS = 1000;
+    const workbook = read(buffer, { type: 'buffer', sheetRows: MAX_BULK_ROWS + 2 });
 
     const sheetName = workbook.SheetNames[0];
     if (!sheetName) {
@@ -57,6 +76,13 @@ export async function POST(req: NextRequest) {
     if (!Array.isArray(data) || data.length === 0) {
       return NextResponse.json(
         { error: 'Excel file is empty or invalid' },
+        { status: 400 }
+      );
+    }
+
+    if (data.length > MAX_BULK_ROWS) {
+      return NextResponse.json(
+        { error: `Excel file exceeds ${MAX_BULK_ROWS} rows. Please split into smaller batches.` },
         { status: 400 }
       );
     }
@@ -85,9 +111,13 @@ export async function POST(req: NextRequest) {
       const rawRow = data[i] as Record<string, unknown>;
       const rowNum = i + 2;
 
-      const row: Record<string, string> = {};
+      const row: Record<string, string> = Object.create(null);
       for (const [k, v] of Object.entries(rawRow)) {
-        row[k.trim().toLowerCase()] = String(v ?? '').trim();
+        const cleanKey = k.trim().toLowerCase();
+        if (cleanKey === '__proto__' || cleanKey === 'constructor' || cleanKey === 'prototype') {
+          continue;
+        }
+        row[cleanKey] = String(v ?? '').trim();
       }
 
       const title = row['title'] || '';

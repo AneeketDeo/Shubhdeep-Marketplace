@@ -10,6 +10,8 @@ export type OrderManagementMeta = {
   tracking_url?: string | null;
   estimated_delivery?: string | null;
   admin_notes?: string | null;
+  razorpay_order_id?: string | null;
+  razorpay_payment_id?: string | null;
   status_history?: OrderTimelineEntry[];
 };
 
@@ -70,6 +72,12 @@ export function sanitizeOrderMeta(
       ? { estimated_delivery: sanitizeShortText(raw.estimated_delivery, 80) }
       : {}),
     ...(raw.admin_notes ? { admin_notes: sanitizeCancellationComment(raw.admin_notes) } : {}),
+    ...(raw.razorpay_order_id
+      ? { razorpay_order_id: sanitizeShortText(raw.razorpay_order_id, 80) }
+      : {}),
+    ...(raw.razorpay_payment_id
+      ? { razorpay_payment_id: sanitizeShortText(raw.razorpay_payment_id, 80) }
+      : {}),
     ...(history && history.length > 0 ? { status_history: history } : {}),
   };
 

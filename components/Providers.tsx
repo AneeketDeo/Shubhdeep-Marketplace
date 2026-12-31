@@ -3,7 +3,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { User } from '@supabase/supabase-js';
-import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { CheckCircle2, AlertCircle, X } from 'lucide-react';
 import type { UserProfileData } from '@/lib/utils/profile';
@@ -59,7 +58,6 @@ function checkIsAdminEmail(email?: string | null): boolean {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -188,8 +186,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshUser();
-  }, [refreshUser, pathname]);
+    void refreshUser();
+  }, [refreshUser]);
 
   useEffect(() => {
     if (!user?.id) {

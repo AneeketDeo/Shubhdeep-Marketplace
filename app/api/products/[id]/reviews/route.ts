@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getCurrentUser } from '@/lib/actions/auth';
@@ -116,6 +116,8 @@ export async function POST(
       });
     }
 
+    revalidateTag('reviews', 'max');
+    revalidateTag('products', 'max');
     revalidatePath('/');
     revalidatePath(`/product/${productId}`);
     revalidatePath('/category/all');

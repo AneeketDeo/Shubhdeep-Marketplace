@@ -34,30 +34,52 @@ function hasPublicSupabaseEnv() {
   );
 }
 
+function getStatelessPublicSupabase() {
+  return createPublicClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    }
+  );
+}
+
 export function getDiscountPercentage(price: number, mrp?: number | null): number {
   if (!mrp || mrp <= price || mrp <= 0) return 0;
   return Math.round(((mrp - price) / mrp) * 100);
 }
 
+const getCachedCategoriesData = unstable_cache(
+  async (): Promise<Category[]> => {
+    if (!hasPublicSupabaseEnv()) return [];
+    const supabase = getStatelessPublicSupabase();
+    const { data, error } = await supabase
+      .from('categories')
+      .select('*')
+      .order('name');
+
+    if (error) {
+      await logAppEvent({
+        level: 'error',
+        category: 'catalog',
+        event: 'catalog.get_categories.failed',
+        message: error.message || 'Error fetching categories',
+      });
+      return [];
+    }
+
+    return data || [];
+  },
+  ['public-categories-list'],
+  { revalidate: 300, tags: ['products', 'categories'] }
+);
+
 export const getCategories = cache(async (): Promise<Category[]> => {
-  if (!hasPublicSupabaseEnv()) return [];
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('categories')
-    .select('*')
-    .order('name');
-
-  if (error) {
-    await logAppEvent({
-      level: 'error',
-      category: 'catalog',
-      event: 'catalog.get_categories.failed',
-      message: error.message || 'Error fetching categories',
-    });
-    return [];
-  }
-
-  return data || [];
+  return getCachedCategoriesData();
 });
 
 export type ProductSortBy = 'newest' | 'price_asc' | 'price_desc' | 'discount_desc';
@@ -355,7 +377,7 @@ const getCachedSearchCatalog = unstable_cache(
     const activeOnly = ((data || []) as unknown as Product[]).filter(
       (p) => p.is_active !== false
     );
-    return activeOnly;
+    return enrichProducts(activeOnly);
   },
   ['search-catalog'],
   { revalidate: 300, tags: ['products'] }
@@ -367,10 +389,7 @@ export async function searchProductsFast(query: string, limit = 8): Promise<Prod
 
   if (trimmed) {
     try {
-      const supabase = createPublicClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
+      const supabase = getStatelessPublicSupabase();
       if (typeof supabase.rpc === 'function') {
         const { data, error } = await supabase.rpc('search_catalog', {
           p_query: trimmed,
@@ -395,88 +414,85 @@ export async function searchProductsFast(query: string, limit = 8): Promise<Prod
     }
   }
 
-  const catalog = await getCachedSearchCatalog();
-  const enriched = await enrichProducts(catalog);
+  const enriched = await getCachedSearchCatalog();
   if (!trimmed) {
     return enriched.slice(0, limit);
   }
   return fuzzySearchProducts(enriched, trimmed, limit);
 }
 
+const getCachedProductById = unstable_cache(
+  async (id: string): Promise<Product | null> => {
+    if (!hasPublicSupabaseEnv()) return null;
+    const supabase = getStatelessPublicSupabase();
+    const { data, error } = await supabase
+      .from('products')
+      .select('*, category:categories(*)')
+      .eq('id', id)
+      .single();
+
+    if (error) {
+      await logAppEvent({
+        level: 'error',
+        category: 'catalog',
+        event: 'catalog.get_product.failed',
+        message: error.message || 'Error fetching product',
+        metadata: { productId: id },
+      });
+      return null;
+    }
+
+    if (!data || (data as Product).is_active === false) return null;
+    const enriched = await enrichProducts([data]);
+    return enriched[0] || null;
+  },
+  ['product-by-id'],
+  { revalidate: 300, tags: ['products'] }
+);
+
 export const getProductById = cache(async (id: string): Promise<Product | null> => {
-  if (!hasPublicSupabaseEnv()) return null;
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('products')
-    .select('*, category:categories(*)')
-    .eq('id', id)
-    .single();
-
-  if (error) {
-    await logAppEvent({
-      level: 'error',
-      category: 'catalog',
-      event: 'catalog.get_product.failed',
-      message: error.message || 'Error fetching product',
-      metadata: { productId: id },
-    });
-    return null;
-  }
-
-  if (!data || (data as Product).is_active === false) return null;
-  const enriched = await enrichProducts([data]);
-  return enriched[0] || null;
+  return getCachedProductById(id);
 });
 
 export async function getFeaturedProducts(): Promise<Product[]> {
-  if (!hasPublicSupabaseEnv()) return [];
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('products')
-    .select('*, category:categories(*)')
-    .order('created_at', { ascending: false })
-    .limit(16);
-
-  if (error) {
-    await logAppEvent({
-      level: 'error',
-      category: 'catalog',
-      event: 'catalog.get_featured.failed',
-      message: error.message || 'Error fetching featured products',
-    });
-    return [];
-  }
-
-  const active = (data || []).filter((p: Product) => p.is_active !== false).slice(0, 8);
-  return enrichProducts(active);
+  const all = await getCachedHomeCatalog();
+  return all.slice(0, 8);
 }
+
+const getCachedRelatedProducts = unstable_cache(
+  async (productId: string, categoryId: string): Promise<Product[]> => {
+    if (!hasPublicSupabaseEnv()) return [];
+    const supabase = getStatelessPublicSupabase();
+    const { data, error } = await supabase
+      .from('products')
+      .select('*, category:categories(*)')
+      .eq('category_id', categoryId)
+      .neq('id', productId)
+      .limit(8);
+
+    if (error) {
+      await logAppEvent({
+        level: 'error',
+        category: 'catalog',
+        event: 'catalog.get_related.failed',
+        message: error.message || 'Error fetching related products',
+        metadata: { productId, categoryId },
+      });
+      return [];
+    }
+
+    const active = (data || []).filter((p: Product) => p.is_active !== false).slice(0, 4);
+    return enrichProducts(active);
+  },
+  ['related-products'],
+  { revalidate: 300, tags: ['products'] }
+);
 
 export async function getRelatedProducts(
   productId: string,
   categoryId: string
 ): Promise<Product[]> {
-  if (!hasPublicSupabaseEnv()) return [];
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('products')
-    .select('*, category:categories(*)')
-    .eq('category_id', categoryId)
-    .neq('id', productId)
-    .limit(8);
-
-  if (error) {
-    await logAppEvent({
-      level: 'error',
-      category: 'catalog',
-      event: 'catalog.get_related.failed',
-      message: error.message || 'Error fetching related products',
-      metadata: { productId, categoryId },
-    });
-    return [];
-  }
-
-  const active = (data || []).filter((p: Product) => p.is_active !== false).slice(0, 4);
-  return enrichProducts(active);
+  return getCachedRelatedProducts(productId, categoryId);
 }
 
 export async function getSuggestedAddOns(

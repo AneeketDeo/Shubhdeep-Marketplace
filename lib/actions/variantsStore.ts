@@ -1,3 +1,4 @@
+import * as nextCache from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { Product } from '@/lib/types/database';
 import { ProductVariantOptions, sanitizeVariantOptions } from '@/lib/utils/variants';
@@ -10,7 +11,17 @@ function hasAdminEnv(): boolean {
   );
 }
 
-export async function getProductVariantsMap(): Promise<
+function safeInvalidateProductsCache() {
+  try {
+    if (typeof nextCache.revalidateTag === 'function') {
+      nextCache.revalidateTag('products', 'max');
+    }
+  } catch {
+    // Safe no-op outside Next.js request context (e.g. unit tests)
+  }
+}
+
+async function fetchProductVariantsMapUncached(): Promise<
   Record<string, ProductVariantOptions>
 > {
   if (!hasAdminEnv()) return {};
@@ -31,13 +42,40 @@ export async function getProductVariantsMap(): Promise<
   }
 }
 
+let cachedVariantsGetter: (() => Promise<Record<string, ProductVariantOptions>>) | null = null;
+
+export async function getProductVariantsMap(): Promise<
+  Record<string, ProductVariantOptions>
+> {
+  if (Boolean(process.env.VITEST) || process.env.NODE_ENV === 'test') {
+    return fetchProductVariantsMapUncached();
+  }
+  try {
+    const uc = (nextCache as { unstable_cache?: typeof import('next/cache').unstable_cache })
+      .unstable_cache;
+    if (typeof uc !== 'function') {
+      return fetchProductVariantsMapUncached();
+    }
+    if (!cachedVariantsGetter) {
+      cachedVariantsGetter = uc(
+        fetchProductVariantsMapUncached,
+        ['product-variants-map'],
+        { revalidate: 300, tags: ['products'] }
+      );
+    }
+    return await cachedVariantsGetter();
+  } catch {
+    return fetchProductVariantsMapUncached();
+  }
+}
+
 export async function saveProductVariantsEntry(
   productId: string,
   variants: ProductVariantOptions | null | undefined
 ): Promise<void> {
   if (!hasAdminEnv() || !productId) return;
   try {
-    const current = await getProductVariantsMap();
+    const current = await fetchProductVariantsMapUncached();
     const sanitized = sanitizeVariantOptions(variants);
     const next = { ...current };
     if (sanitized) {
@@ -49,6 +87,7 @@ export async function saveProductVariantsEntry(
     await adminSupabase
       .from('settings')
       .upsert({ key: VARIANTS_SETTINGS_KEY, value: next }, { onConflict: 'key' });
+    safeInvalidateProductsCache();
   } catch {
     // Non-blocking fallback
   }
@@ -63,7 +102,7 @@ export async function saveBulkProductVariants(
   if (!hasAdminEnv() || valid.length === 0) return;
 
   try {
-    const current = await getProductVariantsMap();
+    const current = await fetchProductVariantsMapUncached();
     const next = { ...current };
     for (const item of valid) {
       if (item.variants) {
@@ -74,6 +113,7 @@ export async function saveBulkProductVariants(
     await adminSupabase
       .from('settings')
       .upsert({ key: VARIANTS_SETTINGS_KEY, value: next }, { onConflict: 'key' });
+    safeInvalidateProductsCache();
   } catch {
     // Non-blocking fallback
   }
@@ -82,7 +122,7 @@ export async function saveBulkProductVariants(
 export async function removeVariantsEntries(productIds: string[]): Promise<void> {
   if (!hasAdminEnv() || productIds.length === 0) return;
   try {
-    const current = await getProductVariantsMap();
+    const current = await fetchProductVariantsMapUncached();
     let changed = false;
     const next = { ...current };
     for (const id of productIds) {
@@ -96,6 +136,7 @@ export async function removeVariantsEntries(productIds: string[]): Promise<void>
     await adminSupabase
       .from('settings')
       .upsert({ key: VARIANTS_SETTINGS_KEY, value: next }, { onConflict: 'key' });
+    safeInvalidateProductsCache();
   } catch {
     // Non-blocking fallback
   }

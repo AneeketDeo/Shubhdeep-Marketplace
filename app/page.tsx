@@ -149,6 +149,7 @@ export default async function Home() {
                 src="/hero-stationery.jpg"
                 alt="Curated notebooks, pens, and stationery essentials"
                 fill
+                sizes="(max-width: 1024px) 100vw, 42vw"
                 className="object-cover"
                 priority
               />

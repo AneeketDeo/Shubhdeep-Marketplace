@@ -84,6 +84,7 @@ async function checkSingleProductDuplicate(
 
 function revalidateStoreAndAdmin(productId?: string) {
   revalidateTag('products', 'max');
+  revalidateTag('categories', 'max');
   revalidatePath('/');
   revalidatePath('/category/all');
   revalidatePath('/admin/products');

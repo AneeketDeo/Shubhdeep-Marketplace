@@ -1,4 +1,5 @@
-import { createClient } from '@/lib/supabase/server';
+import * as nextCache from 'next/cache';
+import { createClient as createPublicClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { ProductReview, ProductRatingSummary, summarizeReviews } from '@/lib/utils/reviews';
 
@@ -13,6 +14,20 @@ function hasSupabaseEnv(): boolean {
 function hasAdminEnv(): boolean {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+  );
+}
+
+function createStatelessPublicClient() {
+  return createPublicClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    }
   );
 }
 
@@ -55,11 +70,11 @@ export async function saveReviewToSettingsStore(review: ProductReview): Promise<
   }
 }
 
-export async function getReviewsForProduct(productId: string): Promise<ProductReview[]> {
+async function fetchReviewsForProductUncached(productId: string): Promise<ProductReview[]> {
   if (!hasSupabaseEnv()) return [];
 
   try {
-    const supabase = await createClient();
+    const supabase = createStatelessPublicClient();
     const { data, error } = await supabase
       .from('product_reviews')
       .select('id, product_id, author_name, rating, comment, created_at')
@@ -90,21 +105,43 @@ export async function getReviewsForProduct(productId: string): Promise<ProductRe
   return Array.isArray(store[productId]) ? store[productId] : [];
 }
 
-export async function getAllProductRatingSummaries(
-  productIds?: string[]
-): Promise<Record<string, ProductRatingSummary>> {
+let cachedReviewsByProductGetter: ((productId: string) => Promise<ProductReview[]>) | null = null;
+
+export async function getReviewsForProduct(productId: string): Promise<ProductReview[]> {
+  if (Boolean(process.env.VITEST) || process.env.NODE_ENV === 'test') {
+    return fetchReviewsForProductUncached(productId);
+  }
+  try {
+    const uc = (nextCache as { unstable_cache?: typeof import('next/cache').unstable_cache })
+      .unstable_cache;
+    if (typeof uc !== 'function') {
+      return fetchReviewsForProductUncached(productId);
+    }
+    if (!cachedReviewsByProductGetter) {
+      cachedReviewsByProductGetter = uc(
+        fetchReviewsForProductUncached,
+        ['reviews-for-product'],
+        { revalidate: 300, tags: ['reviews', 'products'] }
+      );
+    }
+    return await cachedReviewsByProductGetter(productId);
+  } catch {
+    return fetchReviewsForProductUncached(productId);
+  }
+}
+
+async function fetchAllProductRatingSummariesUncached(): Promise<
+  Record<string, ProductRatingSummary>
+> {
   const summaries: Record<string, ProductRatingSummary> = {};
-  const filterSet = productIds && productIds.length > 0 ? new Set(productIds) : null;
 
   if (hasSupabaseEnv()) {
     try {
-      const supabase = await createClient();
+      const supabase = createStatelessPublicClient();
       if (typeof supabase.rpc === 'function') {
         const { data: rpcData, error: rpcErr } = await supabase.rpc(
           'get_product_rating_summaries',
-          {
-            p_product_ids: productIds && productIds.length > 0 ? productIds : null,
-          }
+          { p_product_ids: null }
         );
 
         if (!rpcErr && Array.isArray(rpcData)) {
@@ -133,15 +170,11 @@ export async function getAllProductRatingSummaries(
 
   if (hasSupabaseEnv()) {
     try {
-      const supabase = await createClient();
-      let query = supabase
+      const supabase = createStatelessPublicClient();
+      const { data, error } = await supabase
         .from('product_reviews')
         .select('id, product_id, author_name, rating, comment, created_at')
         .limit(500);
-      if (productIds && productIds.length > 0) {
-        query = query.in('product_id', productIds);
-      }
-      const { data, error } = await query;
 
       if (!error && Array.isArray(data)) {
         for (const row of data) {
@@ -165,7 +198,6 @@ export async function getAllProductRatingSummaries(
 
   const settingsStore = await readSettingsReviewsStore();
   for (const [productId, reviews] of Object.entries(settingsStore)) {
-    if (filterSet && !filterSet.has(productId)) continue;
     if (!Array.isArray(reviews)) continue;
     const existing = grouped.get(productId) || [];
     const seen = new Set(existing.map((r) => r.id));
@@ -179,4 +211,45 @@ export async function getAllProductRatingSummaries(
     }
   }
   return summaries;
+}
+
+let cachedAllSummariesGetter: (() => Promise<Record<string, ProductRatingSummary>>) | null = null;
+
+export async function getAllProductRatingSummaries(
+  productIds?: string[]
+): Promise<Record<string, ProductRatingSummary>> {
+  let allSummaries: Record<string, ProductRatingSummary>;
+  if (Boolean(process.env.VITEST) || process.env.NODE_ENV === 'test') {
+    allSummaries = await fetchAllProductRatingSummariesUncached();
+  } else {
+    try {
+      const uc = (nextCache as { unstable_cache?: typeof import('next/cache').unstable_cache })
+        .unstable_cache;
+      if (typeof uc !== 'function') {
+        allSummaries = await fetchAllProductRatingSummariesUncached();
+      } else {
+        if (!cachedAllSummariesGetter) {
+          cachedAllSummariesGetter = uc(
+            fetchAllProductRatingSummariesUncached,
+            ['all-product-rating-summaries'],
+            { revalidate: 300, tags: ['reviews', 'products'] }
+          );
+        }
+        allSummaries = await cachedAllSummariesGetter();
+      }
+    } catch {
+      allSummaries = await fetchAllProductRatingSummariesUncached();
+    }
+  }
+
+  if (!productIds || productIds.length === 0) {
+    return allSummaries;
+  }
+  const filtered: Record<string, ProductRatingSummary> = {};
+  for (const id of productIds) {
+    if (allSummaries[id]) {
+      filtered[id] = allSummaries[id];
+    }
+  }
+  return filtered;
 }
